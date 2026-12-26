@@ -49,6 +49,10 @@ The upstream file was in the cache and was checked as well. Paired wall ratios d
 from 1 by up to 8%. The run has no A/A pair, so it cannot say whether any of that is more than
 noise.
 
+The suite has since moved to release `v0.2.0`, whose prepared files have the same
+digests. The run keeps its original pin, so it is still not comparable with a run
+of the current suite, and the command below now uses `v0.2.0`.
+
 It is the second run on this data. The first was set aside for its
 `other_cpu_cores`, not its ratios: something else on the host used more than one
 core beside 22 of its 96 processes, up to 7.4. Here the most was 0.7.

@@ -1,4 +1,4 @@
-"""Prepared files of the independent dataset catalog, ``ltseq-benchmark-datasets``.
+"""Prepared files of the independent dataset catalog, ``seqframe/benchmark-datasets``.
 
 A suite pins a catalog commit and a manifest digest (``api.CatalogDataset``).
 Everything else follows from those two and is checked in this order:
@@ -155,7 +155,7 @@ def tool(store: Store, repository: Path, commit: str, offline: bool) -> tuple[Pa
 def read_report(output: str) -> dict[str, Any]:
     """The JSON object that ends the tool's output, or an empty one.
 
-    The tool of snapshot v0.1.0 lets DuckDB draw its progress bar on the same
+    Before snapshot v0.2.0 the tool let DuckDB draw its progress bar on the same
     stream before the report, once a query takes a few seconds.
     """
     start = output.find("{")

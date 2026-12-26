@@ -126,7 +126,7 @@ to BENCH-05 add. `public` has three workloads on public data, at 100,000 and
 
 ## Data from the dataset catalog
 
-[`ltseq-benchmark-datasets`](https://github.com/Lychee-Technology/ltseq-benchmark-datasets)
+[`benchmark-datasets`](https://github.com/seqframe/benchmark-datasets)
 owns the manifests and preparation tools of public data. A suite names one
 prepared file of it with `api.CatalogDataset`: the catalog's full commit SHA,
 the snapshot (the dataset's version), dataset, profile and variant, and the
@@ -173,8 +173,10 @@ when it may not download. It does not cover building revisions.
 upstream file, the digest of the prepared file, its schema, layout and order.
 The report and the export name them too.
 
-`public` pins `9aaaeba`, the commit of the catalog's release
-[`v0.1.0`](https://github.com/Lychee-Technology/ltseq-benchmark-datasets/releases/tag/v0.1.0).
+`public` pins `25fb468`, the commit of the catalog's release
+[`v0.2.0`](https://github.com/seqframe/benchmark-datasets/releases/tag/v0.2.0).
+Its files are byte for byte those of `v0.1.0`, which the suite pinned before; the
+manifest digests differ because they cover the download addresses.
 A released snapshot does not change, so other data means another snapshot. To
 move to one, change `commit`, `snapshot` and `manifest_digest` in
 `suites/public.py` together and measure again.

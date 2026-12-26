@@ -71,7 +71,7 @@ class Dataset:
 
 @dataclass(frozen=True)
 class CatalogDataset:
-    """One prepared file of the independent dataset catalog (``ltseq-benchmark-datasets``).
+    """One prepared file of the independent dataset catalog (``seqframe/benchmark-datasets``).
 
     ``commit`` pins the catalog's manifests and preparation tool, and
     ``manifest_digest`` the canonical content of the dataset's manifest. The
