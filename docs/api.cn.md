@@ -16,7 +16,7 @@
 
 ## 版本与实现状态
 
-**v0.5 是目标公开 API，目前尚未实现。**
+**v0.5 是目标公开 API，目前尚未实现。** 契约和评审写于项目改名之前：其中的 `LTSeq` 即 `SeqFrame`，`LTSeqError` 即 `SeqFrameError`，`ltseq` 即 `seqframe`。
 
 - [v0.5 API 契约][index]已于 2026-10-09 合入 `main`（[PR #250]，之后由 [PR #279] 按主题拆分为多个模块）。它取代原来的 `docs/api.md`，成为公开 API 的规范性描述（[§1.4]）。它的状态说明写于合入之前，仍写着 "proposal"（提案）；[Deliverable Q] 记录了项目负责人对评审遗留的每一项的决定，其中十二项推迟到指定的关口再定。
 - 合入契约并没有改动代码。评审的[状态说明][review-status]写明："Neither document is implemented. Every v0.5 name and behavior below is proposed contract, not a description of the code."（两份文档都尚未实现；其中的每个 v0.5 名称和行为都是拟议的契约，不是对代码的描述。）实现工作，即[影响图][Deliverable G]中的工作项 M0–M30，在 [#527] 中跟踪。

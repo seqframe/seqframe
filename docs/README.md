@@ -15,6 +15,8 @@ Start here:
 3. [API documentation](api.md), and for the package you have installed the [installed-API reference](reference/api.md), the [support matrix](reference/support.md) and the [known limitations](reference/limitations.md)
 4. [Linking guide](LINKING_GUIDE.md)
 
+Coming from `ltseq` 0.1.0? Read [Migrating from LTSeq to SeqFrame](MIGRATING_FROM_LTSEQ.md).
+
 ### Contributing to SeqFrame
 
 Start here:
@@ -44,6 +46,8 @@ Start here:
 2. [用户指南](USER_MODEL.cn.md)
 3. [API 文档](api.cn.md)，以及描述你所安装的包的[已安装 API 参考](reference/api.md)、[支持矩阵](reference/support.md)和[已知限制](reference/limitations.md)（仅有英文版）
 4. [关联表指南](LINKING_GUIDE.cn.md)
+
+如果你用过 `ltseq` 0.1.0，请读[从 LTSeq 迁移到 SeqFrame](MIGRATING_FROM_LTSEQ.cn.md)。
 
 ### 参与 SeqFrame 开发
 

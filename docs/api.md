@@ -16,7 +16,7 @@ They are in English only. The sections below are about the v0.5 target and the h
 
 ## Version status
 
-**v0.5 is the target public API, and it is not implemented yet.**
+**v0.5 is the target public API, and it is not implemented yet.** The contract and its review were written under the project's earlier name: read `LTSeq` there as `SeqFrame`, `LTSeqError` as `SeqFrameError` and `ltseq` as `seqframe`.
 
 - The [v0.5 API contract][index] was merged into `main` on 2026-10-09 ([PR #250], then split into topic modules by [PR #279]). It replaces the earlier `docs/api.md` as the normative description of the public API ([§1.4]). Its status block predates the merge and still reads "proposal"; [Deliverable Q] records the owner's decision on every item the review left open, twelve of them deferred to a named gate.
 - Merging the contract did not change the code. The review's [status block][review-status] says so: "Neither document is implemented. Every v0.5 name and behavior below is proposed contract, not a description of the code." The implementation, work items M0–M30 of the [impact map][Deliverable G], is tracked in [#527].
