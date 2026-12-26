@@ -4,7 +4,7 @@
 
 SeqFrame is the new name of LTSeq. This page is for code written against `ltseq` 0.1.0, the only LTSeq release on PyPI. The rename needs only edits to names; the few behavior changes made since 0.1.0 are [listed separately](#what-else-changed-since-010).
 
-SeqFrame has no release yet: 0.3.0 Public Preview will be the first. Until then, [build it from source](../README.md#installation).
+The first SeqFrame release is 0.2.1. See [Installation](../README.md#installation).
 
 ## What to change
 
@@ -38,7 +38,7 @@ git grep -lzE 'LTSeq|ltseq' -- '*.py' '*.pyi' '*.ipynb' \
   | xargs -0 perl -pi -e 's/\bLTSeq/SeqFrame/g; s/\bltseq\b/seqframe/g'
 ```
 
-It leaves `to_ltseq()` alone on purpose, because that method was removed rather than renamed (see below). Change your dependency files by hand: a pin such as `ltseq==0.1.0` has no `seqframe` counterpart, since SeqFrame's versions start at 0.3.0.
+It leaves `to_ltseq()` alone on purpose, because that method was removed rather than renamed (see below). Change your dependency files by hand: a pin such as `ltseq==0.1.0` has no `seqframe` counterpart, since SeqFrame's versions start at 0.2.1.
 
 ## Install it in place of `ltseq`
 

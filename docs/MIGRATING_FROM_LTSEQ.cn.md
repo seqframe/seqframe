@@ -4,7 +4,7 @@
 
 SeqFrame 是 LTSeq 的新名字。本页面向基于 `ltseq` 0.1.0 编写的代码，它是 LTSeq 在 PyPI 上唯一的版本。改名本身只需要替换名称；0.1.0 之后的少数行为变化[单独列出](#010-之后的其他变化)。
 
-SeqFrame 尚未发布，首个版本将是 0.3.0 Public Preview。在此之前请[从源码构建](../README.md#installation)。
+SeqFrame 的首个版本是 0.2.1，安装方法见 [README](../README.md#installation)。
 
 ## 需要改什么
 
@@ -38,7 +38,7 @@ git grep -lzE 'LTSeq|ltseq' -- '*.py' '*.pyi' '*.ipynb' \
   | xargs -0 perl -pi -e 's/\bLTSeq/SeqFrame/g; s/\bltseq\b/seqframe/g'
 ```
 
-它有意不改 `to_ltseq()`，因为这个方法是被删除，而不是改名（见下文）。依赖文件请手工修改：`ltseq==0.1.0` 这样的版本约束没有对应的 `seqframe` 版本，SeqFrame 的版本从 0.3.0 开始。
+它有意不改 `to_ltseq()`，因为这个方法是被删除，而不是改名（见下文）。依赖文件请手工修改：`ltseq==0.1.0` 这样的版本约束没有对应的 `seqframe` 版本，SeqFrame 的版本从 0.2.1 开始。
 
 ## 替换已安装的 `ltseq`
 
