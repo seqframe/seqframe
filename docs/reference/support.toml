@@ -11,8 +11,8 @@ intro = """
 **Which environments SeqFrame runs in, and the evidence for each.** A cell says
 what has been run there, not what should work: an abi3 wheel tag, a
 classifier or the possibility of a source build is no support promise. The
-package is at version 0.1.0 and the 0.3.0 Public Preview is planned; no
-release candidate exists yet, so no cell is RC-verified. The
+package is at version 0.2.1 and the 0.3.0 Public Preview is planned; no
+release candidate for it exists yet, so no cell is RC-verified. The
 [installed-API reference](api.md) and the [known limitations](limitations.md)
 go with this page.
 """

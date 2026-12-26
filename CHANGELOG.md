@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1 (2026-12-26)
+
+The first release under the name SeqFrame, published as `seqframe`. The entries below describe changes against `ltseq` 0.1.0. The v0.5 API transition is still in progress (contract §1.4).
+
 ### Changed
 
 - **Breaking:** LTSeq is now SeqFrame (#606, #609). The distribution and the import package are `seqframe` instead of `ltseq`, the table class is `SeqFrame` instead of `LTSeq`, the base exception is `SeqFrameError` instead of `LTSeqError`, and the private native extension is `seqframe.seqframe_core`. There are no aliases for the old names, and `ltseq` 0.1.0 stays on PyPI as it is; `docs/MIGRATING_FROM_LTSEQ.md` is the migration guide. Nothing else about the API changes with the name: signatures, results, declared order and errors are the same. Three less visible names changed with it. A table's `repr` starts with `SeqFrame`. Names the engine makes up for its working columns start with `__seqframe_` instead of `__ltseq_`; they show in plan texts, and such a name in your data is still kept apart from them. A writer's temporary file, renamed over the destination on success, starts with `.seqframe-` instead of `.ltseq-`, so a cleanup rule for files a killed process left behind needs the new prefix. A pickle that refers to `ltseq.core.LTSeq` or `ltseq.exceptions.LTSeqError` needs `ltseq` installed to load: load it in an environment that has it and save the data in another form. Entries for 0.1.0 and earlier below keep the old name.

@@ -6,8 +6,9 @@ sessions and time series where keeping track of adjacent rows gets awkward in
 set-based SQL or pandas. Declare the order once, then compare neighbors, group
 consecutive runs or search for a sequence of events.
 
-**0.3.0 Public Preview** is the planned first release. This README uses the
-current API. The [v0.5 API](https://github.com/seqframe/seqframe/tree/main/docs/proposals/v0.5)
+**0.2.1** is the first release under the name SeqFrame; a 0.3.0 Public Preview
+is planned. This README uses the current API. The
+[v0.5 API](https://github.com/seqframe/seqframe/tree/main/docs/proposals/v0.5)
 will introduce breaking changes without compatibility shims.
 
 SeqFrame was called **LTSeq** before this release. `ltseq` 0.1.0 stays on PyPI
@@ -49,14 +50,14 @@ gives the evidence for each platform, Python version and install method.
 
 ### Installation
 
-Once the preview wheels are published on PyPI, `pip install seqframe` installs
-the base package. For this Quickstart, include the pandas extra:
+`pip install seqframe` installs the base package. For this Quickstart, include
+the pandas extra:
 
 ```bash
 pip install "seqframe[pandas]"
 ```
 
-**To try it before publication**, build from source with
+**To run the latest code from `main`**, build from source with
 [uv](https://docs.astral.sh/uv/) and a [Rust toolchain](https://rustup.rs/)
 (1.95 or newer). This creates and activates an environment with pandas:
 
