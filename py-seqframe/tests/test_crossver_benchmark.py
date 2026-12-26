@@ -853,7 +853,7 @@ def commit_catalog(repo, manifest, *, index_digest=None, **more):
 @pytest.fixture
 def manifest():
     """The real manifest's shape, about files small enough to make here."""
-    value = json.loads((REAL_MANIFESTS / "manifests/snapshots/v0.1.0/nyc_tlc_yellow_2023.json").read_text())
+    value = json.loads((REAL_MANIFESTS / "manifests/snapshots/v0.2.0/nyc_tlc_yellow_2023.json").read_text())
     value.update(snapshot_id="v1", dataset_id="d")
     value["sources"][0].update(sha256=sha(SOURCE), size_bytes=len(SOURCE))
     for variant in value["profiles"]["small"]["variants"].values():
@@ -899,10 +899,10 @@ def test_the_public_suite_pins_the_catalogs_real_manifest(repo):
         described = catalog.describe(dataset, catalog.read_manifest(root, dataset))
         assert described["rows"] == {"small": 100_000, "large": 3_066_766}[dataset.profile]
         assert described["sources"][0]["sha256"].startswith("32df6f67578fa86c")
-        assert described["catalog"]["snapshot"] == "v0.1.0"
+        assert described["catalog"]["snapshot"] == "v0.2.0"
         assert len(described["sha256"]) == 64
         assert ["PULocationID", "int64"] in described["schema"]
-        assert described["physical_layout"]["writer"] == "catalog_package 0.1.0, duckdb 2.0.1, python 3.13.18"
+        assert described["physical_layout"]["writer"] == "catalog_package 0.2.0, duckdb 2.0.1, python 3.13.18"
 
 
 def test_a_catalog_dataset_is_prepared_once_and_then_read_offline(repo, manifest, prepare, tmp_path, monkeypatch):
@@ -1042,7 +1042,7 @@ def test_a_tool_whose_output_is_not_the_manifests_is_refused(repo, manifest, pre
 
 
 def test_a_suite_pins_a_commit_and_not_a_name():
-    for change in ({"commit": "v0.1.0"}, {"commit": "9aaaeba"}, {"manifest_digest": "b94e09c8"}):
+    for change in ({"commit": "v0.2.0"}, {"commit": "25fb468"}, {"manifest_digest": "6bf9ddec"}):
         dataset = dataclasses.replace(PUBLIC.datasets[0], **change)
         with pytest.raises(api.SuiteError, match="full commit SHA"):
             api.check_suite(dataclasses.replace(PUBLIC, datasets=(dataset, *PUBLIC.datasets[1:])))
@@ -1456,7 +1456,7 @@ def test_a_diff_names_the_catalogs_data(run):
     diff = diff_of(run)
     assert diff["datasets"]["d"] == {"sha256": "1" * 64, "catalog": pin, "sources": {"january": "5" * 64}}
     text = compare.render(diff)
-    for part in (dataset.commit[:12], dataset.manifest_digest[:16], "small/original", "v0.1.0", "1" * 16, "5" * 16):
+    for part in (dataset.commit[:12], dataset.manifest_digest[:16], "small/original", "v0.2.0", "1" * 16, "5" * 16):
         assert part in text
     assert compare.flatten(read(run))["records"][0]["dataset_provenance"] == diff["datasets"]["d"]
 

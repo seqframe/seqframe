@@ -49,6 +49,10 @@ The upstream file was in the cache and was checked as well. Paired wall ratios d
 from 1 by up to 8%. The run has no A/A pair, so it cannot say whether any of that is more than
 noise.
 
+Release `v0.2.0` of the catalog has since replaced `v0.1.0`, and the suite pins it. The
+prepared files are the same, byte for byte, but the pin is part of a run, so this
+one is not comparable with later runs.
+
 It is the second run on this data. The first was set aside for its
 `other_cpu_cores`, not its ratios: something else on the host used more than one
 core beside 22 of its 96 processes, up to 7.4. Here the most was 0.7.
