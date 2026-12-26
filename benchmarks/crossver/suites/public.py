@@ -19,13 +19,13 @@ def taxi(profile: str, variant: str) -> CatalogDataset:
     """New York's yellow taxi trips of January 2023: 100,000 (``small``) or all 3,066,766 (``large``)."""
     return CatalogDataset(
         id=f"taxi-{profile}-{variant}",
-        repository="https://github.com/Lychee-Technology/ltseq-benchmark-datasets.git",
-        commit="9aaaeba4717dbabde67416efc0062de1c9bd22b1",
-        snapshot="v0.1.0",
+        repository="https://github.com/seqframe/benchmark-datasets.git",
+        commit="25fb468bf3ab29dc8d591b4b6da779b7bf3bc969",
+        snapshot="v0.2.0",
         dataset="nyc_tlc_yellow_2023",
         profile=profile,
         variant=variant,
-        manifest_digest="b94e09c8dc2f6593a427ab02d783fc472a6b6c173fa3f93182123f8e96913786",
+        manifest_digest="6bf9ddecb8e78605654f4ea20a65027bb5c67e95a634e153f50913d876678a09",
     )
 
 
