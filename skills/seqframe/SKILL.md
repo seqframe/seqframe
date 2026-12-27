@@ -55,7 +55,7 @@ Check every query against this list before you report a result.
 | `(r.a * r.b).shift(1)`, `(g.a * g.b).sum()` | derive the product as a column first |
 | a window inside `filter`, or a new column used in the same `derive` | derive it, then filter or derive again |
 | `r.x.mean().over(...)` | `group_by(...).agg(...)`, then `join` back; only windows and rankings take `.over` |
-| `group_by(["a", "b"])` | one key only: derive `k=lambda r: r.a.str.concat("\|", r.b.cast("string").fill_null("<null>"))` and carry `a` and `b` with `g.a.min()` and `g.b.min()`. Fill NULLs in `a` too, and choose a separator that no value contains, or different groups merge |
+| `group_by(["a", "b"])` | one key only: for string columns derive `k=lambda r: r.a.fill_null("<null>").str.concat("\|", r.b.fill_null("<null>"))` and carry `a` and `b` with `g.a.min()` and `g.b.min()`. Use this only if neither column contains the separator `\|` or equals the NULL marker `"<null>"`, or different groups merge |
 | `r.x.n_unique()`, `g.x.n_unique()` | `t.distinct("x").count()`; per group `t.distinct("g", "x").group_by("g").agg(n=lambda g: g.x.count())`. `distinct` keeps NULL as a value, and `g.x.count()` skips it |
 | `.agg((r.x > 0).sum())` | `n=lambda g: count_if(g.x > 0)` |
 | `.aggregate`, `.describe()`, `.assign`, `.with_column` | `.agg`, no equivalent, `.derive`, `.derive` |

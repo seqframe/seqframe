@@ -42,5 +42,5 @@ In 0.2.1, Ctrl-C and "Interrupt kernel" take effect only when the query has fini
 ## Other limits worth knowing
 
 - Integer `sum`, `cum_sum`, `+` and `*` wrap on overflow without an error.
-- Dividing by an integer zero raises with `/`, `//` and `%`, and fails the whole query. For floats only `//` raises: `/` gives an infinity, or NaN for `0.0 / 0.0`, and `%` gives NaN.
+- With two integer operands, division by zero raises with `/`, `//` and `%` and fails the whole query. For floats only `//` raises: `/` gives an infinity, or NaN for `0.0 / 0.0`, and `%` gives NaN.
 - A `rolling` mean, sum or standard deviation loses precision after a much larger value has passed through the window.
