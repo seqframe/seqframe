@@ -1,6 +1,6 @@
 [package]
 name = "seqframe_core"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 # DataFusion 56's own floor; nothing in this crate needs a later Rust (#328).
 rust-version = "1.95"

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.3.0 Public Preview
+
+The package's code is the same as in 0.2.1; only the version and the documentation changed. This release is the Public Preview: the current API with its [known limitations](docs/reference/limitations.md) written down. The v0.5 API will break it without compatibility shims (contract §1.4).
+
 ## 0.2.1 (2026-12-26)
 
 The first release under the name SeqFrame, published as `seqframe`. The entries below describe changes against `ltseq` 0.1.0. The v0.5 API transition is still in progress (contract §1.4).

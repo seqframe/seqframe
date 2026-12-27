@@ -1,6 +1,6 @@
 # SeqFrame known limitations
 
-**For the package built from this commit (version 0.2.1); read this page at a release's tag for that release.** It goes with the [installed-API reference](api.md) and the [support matrix](support.md). The [v0.5 contract](../proposals/v0.5/README.md) removes several of these limitations, but it is not implemented, so nothing it promises applies here.
+**For the package built from this commit (version 0.3.0); read this page at a release's tag for that release.** It goes with the [installed-API reference](api.md) and the [support matrix](support.md). The [v0.5 contract](../proposals/v0.5/README.md) removes several of these limitations, but it is not implemented, so nothing it promises applies here.
 
 Each active entry states what it affects, when it applies, what happens, the workaround if there is one, its class, the issue that owns it, the evidence, and when it was last checked. The classes are:
 
