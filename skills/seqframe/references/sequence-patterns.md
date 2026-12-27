@@ -1,6 +1,6 @@
 # Patterns for ordered data
 
-Every block runs as written on SeqFrame 0.2.1, and the output below it is checked. Blocks share the imports of the first one.
+Every block runs as written on SeqFrame 0.3.0, and the output below it is checked. Blocks share the imports of the first one.
 
 Contents: [Full windows only](#full-windows-only) · [Entering a streak](#entering-a-streak-without-looking-ahead) · [Longest run](#longest-run-per-group) · [Sessions](#sessions) · [Funnels](#funnels-and-adjacent-events) · [As-of join](#as-of-join-with-a-staleness-limit) · [Intervals](#merging-intervals) · [Drawdown](#drawdown-per-group) · [Missing dates](#previous-period-with-missing-dates) · [Stateful rules](#rules-that-depend-on-their-own-earlier-output) · [Group totals](#a-group-total-on-every-row) · [Several lags](#several-lags-in-a-loop)
 
