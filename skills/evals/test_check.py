@@ -16,6 +16,7 @@ def report(tmp_path, answers, results):
     checker = Path(__file__).with_name("check.py")
     run = subprocess.run(
         [sys.executable, checker, path, tmp_path, "--json"],
+        check=False,  # A completed report with wrong or missing tasks exits 1.
         capture_output=True,
         text=True,
     )
