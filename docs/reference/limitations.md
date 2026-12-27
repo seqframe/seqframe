@@ -183,14 +183,14 @@ print([(row["id"], row["fill"]) for row in by_id])
 
 ### Ctrl-C does not stop a running query
 
-- **Affects:** every call that runs a query: `to_arrow()`, `count()`, `collect()`, `agg`, the writers and the [eager steps](#eager-steps-in-lazy-pipelines). In a notebook, "Interrupt kernel" is affected the same way.
-- **Precondition:** an interrupt (`SIGINT`) while the query runs.
-- **Behavior:** Python raises `KeyboardInterrupt` only after the query has finished. Results are not affected.
-- **Workaround:** try a pipeline on a small slice of the data first. To stop a query that is already running, end its process; run long queries in a process of their own if the session's other variables matter. A write stopped that way can leave its temporary file, as [file writers](#file-writers) says.
+- **Affects:** every call while the engine runs a query inside it: `to_arrow()`, `count()`, `collect()`, the writers, and the [eager steps](#eager-steps-in-lazy-pipelines) while they read their input. `agg` and the other lazy steps only build the plan and return at once; the call that reads their result is the one affected. In a notebook, "Interrupt kernel" is affected the same way.
+- **Precondition:** an interrupt (`SIGINT`) while the main thread waits for the engine. Python code that SeqFrame calls, such as the callback of `fold`, is interrupted at once.
+- **Behavior:** Python raises `KeyboardInterrupt` only when the engine returns, so the interrupt takes as long as the rest of the query. Results are not affected. An interrupted write still finishes: the new file is in place when `KeyboardInterrupt` is raised.
+- **Workaround:** try a pipeline on a small slice of the data first. After an interrupt, wait if you can: the exception arrives when the query ends, and the session keeps its variables. A `fold` that has reached its callback stops at once. Only ending the process stops the engine sooner, which loses the session's variables and can leave a write's temporary file, as [file writers](#file-writers) says; so run a query that may take too long in a process of its own.
 - **Class:** defect. The owner decided on 2026-12-27 that it does not hold up 0.3.0.
 - **Owner:** [#625](https://github.com/seqframe/seqframe/issues/625).
-- **Evidence:** one-off runs: a sort and rolling window over 5 million rows, interrupted after about half a second. No test in the suite covers it.
-- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: queries of 1.7 to 1.9 s raised `KeyboardInterrupt` only when they ended, through `to_arrow()`, `count()` and `collect()`. `write_parquet()` and `agg` did the same on 0.2.1, whose code is the same (#625).
+- **Evidence:** one-off runs: a sort and rolling window over 5 million rows, interrupted partway. No test in the suite covers it.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: queries of 1.8 to 3.4 s, interrupted a quarter of the way through, raised `KeyboardInterrupt` only when they ended, through `to_arrow()`, `count()`, `collect()`, `write_parquet()`, `write_csv()`, `rvs`, a `distinct` with keys, and `to_arrow()` on the result of `agg`, whose own call took 0.2 ms. A `fold` over such an input waited for the read to end (1.36 s) when interrupted during it, and stopped within about 0.01 s when interrupted in its callbacks.
 
 ### File writers
 
