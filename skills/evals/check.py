@@ -13,7 +13,10 @@ FLOAT = 1e-6  # absolute and relative; no answer depends on more digits
 
 def same(a, b):
     if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a, b)):
-        return math.isclose(a, b, rel_tol=FLOAT, abs_tol=FLOAT)
+        try:
+            return math.isclose(a, b, rel_tol=FLOAT, abs_tol=FLOAT)
+        except OverflowError:  # JSON integers can exceed the float range of isclose.
+            return a == b
     return type(a) is type(b) and a == b
 
 
@@ -67,7 +70,7 @@ def main():
             answer = answers[task["id"]]
             try:
                 got = json.loads(path.read_text())
-            except ValueError as error:
+            except (ValueError, RecursionError) as error:
                 got, why = None, f"not valid JSON: {error}"
             else:
                 why = problem(task, got, answer["right"])
