@@ -235,6 +235,8 @@ print([row["ts"] for row in sent.to_dicts()])
 [0, 40, 80]
 ```
 
+The filter compares times, so it needs distinct times within a rule: of two rows with the time of a sent alert, both would be kept.
+
 `fold` runs Python for every row. Use it only when `shift`, `cum_*` and run numbers cannot say the same.
 
 ## A group total on every row

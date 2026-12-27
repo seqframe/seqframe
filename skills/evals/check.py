@@ -12,9 +12,23 @@ FLOAT = 1e-6  # absolute and relative; no answer depends on more digits
 
 
 def same(a, b):
-    if isinstance(a, bool) or isinstance(b, bool) or isinstance(a, str) or isinstance(b, str) or None in (a, b):
-        return a == b
-    return math.isclose(a, b, rel_tol=FLOAT, abs_tol=FLOAT)
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (a, b)):
+        return math.isclose(a, b, rel_tol=FLOAT, abs_tol=FLOAT)
+    return type(a) is type(b) and a == b
+
+
+def made(task, got, wrong, right):
+    """Whether a wrong result is the outcome of one known mistake."""
+    if isinstance(wrong, list):
+        return not problem(task, got, wrong)
+    # Rows cut off among ties: which of the tied rows are left is not defined, so any will do.
+    column, size = wrong["rows_per"], wrong["rows"]
+    if not isinstance(got, list) or not all(isinstance(row, dict) and column in row for row in got):
+        return False
+    groups = {row[column] for row in right}
+    kept = [row for row in right if any(not problem(task, [mine], [row]) for mine in got)]
+    return len(got) == len(kept) == size * len(groups) and all(
+        sum(row[column] == group for row in kept) == size for group in groups)
 
 
 def problem(task, got, want):
@@ -50,10 +64,15 @@ def main():
         elif not path.exists():
             line.update(status="missing")
         else:
-            got, answer = json.loads(path.read_text()), answers[task["id"]]
-            why = problem(task, got, answer["right"])
+            answer = answers[task["id"]]
+            try:
+                got = json.loads(path.read_text())
+            except ValueError as error:
+                got, why = None, f"not valid JSON: {error}"
+            else:
+                why = problem(task, got, answer["right"])
             if why:
-                known = [name for name, wrong in answer["wrong"].items() if not problem(task, got, wrong)]
+                known = [name for name, wrong in answer["wrong"].items() if made(task, got, wrong, answer["right"])]
                 line.update(status="wrong", detail=f"{known[0]}: {task['traps'][known[0]]}" if known else why)
         report.append(line)
     if "--json" in sys.argv:

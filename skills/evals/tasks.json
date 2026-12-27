@@ -42,7 +42,7 @@
  {"id": "11-lowest-balance", "files": ["ledger"], "key": ["account"],
   "columns": ["account", "lowest", "postings_below"],
   "prompt": "ledger.parquet has postings per account. Each account starts at 0. Postings with the same timestamp are booked in the order of seq. For each account, report the lowest balance after any posting, and the number of postings after which the balance was below zero.",
-  "traps": {"reverse-ties": "postings with the same timestamp are booked in another order"}},
+  "traps": {"reverse-ties": "postings with the same timestamp are booked in reverse order of seq; other wrong orders are not recognized"}},
  {"id": "12-hot-runs", "files": ["sensors"], "key": ["sensor"],
   "columns": ["sensor", "longest", "start_tick"],
   "prompt": "sensors.parquet has one reading per sensor and tick; a failed reading is null. For each sensor, find the longest run of consecutive ticks with a temperature above 75. A failed reading ends a run. Report the length and the tick at which the run starts; if several runs are equally long, take the earliest.",

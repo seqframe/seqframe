@@ -55,8 +55,8 @@ Check every query against this list before you report a result.
 | `(r.a * r.b).shift(1)`, `(g.a * g.b).sum()` | derive the product as a column first |
 | a window inside `filter`, or a new column used in the same `derive` | derive it, then filter or derive again |
 | `r.x.mean().over(...)` | `group_by(...).agg(...)`, then `join` back; only windows and rankings take `.over` |
-| `group_by(["a", "b"])` | one key only: derive `k=lambda r: r.a.str.concat("\|", r.b.cast("string"))` and carry `a` with `g.a.min()` |
-| `r.x.n_unique()` | `t.distinct("x").count()` |
+| `group_by(["a", "b"])` | one key only: derive `k=lambda r: r.a.str.concat("\|", r.b.cast("string").fill_null("<null>"))` and carry `a` and `b` with `g.a.min()` and `g.b.min()`. Fill NULLs in `a` too, and choose a separator that no value contains, or different groups merge |
+| `r.x.n_unique()`, `g.x.n_unique()` | `t.distinct("x").count()`; per group `t.distinct("g", "x").group_by("g").agg(n=lambda g: g.x.count())`. `distinct` keeps NULL as a value, and `g.x.count()` skips it |
 | `.agg((r.x > 0).sum())` | `n=lambda g: count_if(g.x > 0)` |
 | `.aggregate`, `.describe()`, `.assign`, `.with_column` | `.agg`, no equivalent, `.derive`, `.derive` |
 | `pct_change(partition_by=...)` | `r.x / r.x.shift(1, partition_by=...) - 1` |
@@ -114,7 +114,7 @@ print([tuple(row.values()) for row in runs.to_dicts()])
 [('A', False, 1, 3), ('A', True, 4, 1), ('B', False, 1, 1), ('B', True, 2, 1), ('B', False, 3, 1)]
 ```
 
-Aggregates on `group_ordered(...)` take one lambda that returns a dict, with `g.count()`, `g.first().col`, `g.last().col` and `g.sum("col")`. `group_by(...).agg` takes keyword lambdas with `g.col.sum()`. The two forms do not mix, and neither accepts arithmetic between aggregates on `group_ordered`: derive it afterwards.
+Aggregates on `group_ordered(...)` take one lambda that returns a dict, with `g.count()`, `g.first().col`, `g.last().col` and `g.sum("col")`. `group_by(...).agg` takes keyword lambdas with `g.col.sum()`. The two forms do not mix, and neither accepts arithmetic between aggregates: derive it afterwards.
 
 More patterns, each runnable: sessions, streak entry points, funnels, as-of joins with a staleness limit, interval merging, drawdown, gaps in dates and stateful rules are in [references/sequence-patterns.md](references/sequence-patterns.md).
 

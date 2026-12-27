@@ -12,11 +12,14 @@ These raise `SortRequiredError` without a declared order: `shift`, `diff`, `roll
 
 | Step | Declared order afterwards |
 |---|---|
-| `filter`, `derive`, `head`, `slice`, `tail` | kept |
+| `filter`, `head`, `slice`, `tail` | kept |
+| `derive` | kept; overwriting a sort key drops that key and every key after it |
 | `rename`, `collect` | kept; a renamed sort key keeps its place under the new name |
-| `select`, `drop` | dropped when the first sort key is removed |
+| `select`, `drop` | removing a sort key drops that key and every key after it |
 | `group_by().agg()`, `group_ordered().agg()`, `join`, `asof_join`, `step` | dropped: sort the result |
 | `semi_join`, `anti_join` | the left table's order is kept |
+
+Losing a later key raises no error. After `sort("symbol", "date")`, dropping `date` leaves `[('symbol', False)]`, so `shift(1, partition_by="symbol")` still runs, but the rows within a symbol have no defined order. Compute windows before you drop or overwrite a sort key.
 
 ```python
 from seqframe import SeqFrame
@@ -24,12 +27,14 @@ from seqframe import SeqFrame
 t = SeqFrame.from_dict({"g": ["a", "a", "b"], "i": [1, 2, 1], "x": [5, 7, 9]}).sort("g", "i")
 print(t.derive(y=lambda r: r.x + 1).filter(lambda r: r.x > 5).sort_keys)
 print(t.select("i", "x").sort_keys)
+print(t.drop("i").sort_keys)
 print(t.group_by("g").agg(s=lambda g: g.x.sum()).sort_keys)
 ```
 
 ```text
 [('g', False), ('i', False)]
 None
+[('g', False)]
 None
 ```
 

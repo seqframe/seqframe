@@ -25,12 +25,12 @@ def groups(rows, column):
 
 
 def top_days(root):
-    right, cut = [], []
+    right = []
     for days in groups(load(root, "store_sales", "store", "day"), "store").values():
         third = sorted((d["revenue"] for d in days), reverse=True)[2]
         right += [d for d in days if d["revenue"] >= third]
-        cut += sorted(days, key=lambda d: (-d["revenue"], d["day"]))[:3]
-    return right, {"exactly-three": cut}
+    # Which tied days are cut off is not defined, so check.py accepts any three days per store.
+    return right, {"exactly-three": {"rows_per": "store", "rows": 3}}
 
 
 def moving_average(root):
