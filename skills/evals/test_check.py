@@ -47,3 +47,28 @@ def test_bad_output_does_not_stop_grading(tmp_path, text):
     )
     assert rows["03-rebound"]["status"] == "wrong"
     assert rows["05-funnel"]["status"] == "pass"
+
+
+@pytest.mark.parametrize(
+    "indices,cut_ties",
+    [
+        ([0, 1, 2], True),
+        ([3, 1, 0], True),
+        ([1, 2, 3], False),
+        ([0, 1, 1], False),
+    ],
+)
+def test_only_tied_days_can_be_cut(tmp_path, indices, cut_ties):
+    days = [
+        {"store": "A", "day": f"2026-03-0{i}", "revenue": revenue}
+        for i, revenue in enumerate([90, 80, 70, 70], 1)
+    ]
+    task = "01-top-days"
+    wrong = {"exactly-three": {"rows_per": "store", "rows": 3}}
+    row = report(
+        tmp_path,
+        {task: {"right": days, "wrong": wrong}},
+        {task: json.dumps([days[i] for i in indices])},
+    )[task]
+    assert row["status"] == "wrong"
+    assert row["detail"].startswith("exactly-three:") == cut_ties

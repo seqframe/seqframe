@@ -29,7 +29,7 @@ def top_days(root):
     for days in groups(load(root, "store_sales", "store", "day"), "store").values():
         third = sorted((d["revenue"] for d in days), reverse=True)[2]
         right += [d for d in days if d["revenue"] >= third]
-    # Which tied days are cut off is not defined, so check.py accepts any three days per store.
+    # check.py requires the top three revenues but allows any choice among tied days.
     return right, {"exactly-three": {"rows_per": "store", "rows": 3}}
 
 

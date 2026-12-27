@@ -24,14 +24,22 @@ def made(task, got, wrong, right):
     """Whether a wrong result is the outcome of one known mistake."""
     if isinstance(wrong, list):
         return not problem(task, got, wrong)
-    # Rows cut off among ties: which of the tied rows are left is not defined, so any will do.
+    # Top days: the choice among tied days can vary, but the revenues cannot.
     column, size = wrong["rows_per"], wrong["rows"]
-    if not isinstance(got, list) or not all(isinstance(row, dict) and column in row for row in got):
-        return False
     groups = {row[column] for row in right}
-    kept = [row for row in right if any(not problem(task, [mine], [row]) for mine in got)]
-    return len(got) == len(kept) == size * len(groups) and all(
-        sum(row[column] == group for row in kept) == size for group in groups)
+    if not isinstance(got, list) or len(got) != size * len(groups):
+        return False
+    for group in groups:
+        days = [row for row in right if row[column] == group]
+        days.sort(key=lambda row: row["revenue"], reverse=True)
+        kept = [
+            row["revenue"]
+            for row in days
+            if any(not problem(task, [mine], [row]) for mine in got)
+        ]
+        if kept != [row["revenue"] for row in days[:size]]:
+            return False
+    return True
 
 
 def problem(task, got, want):
