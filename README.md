@@ -6,12 +6,11 @@ sessions and time series where keeping track of adjacent rows gets awkward in
 set-based SQL or pandas. Declare the order once, then compare neighbors, group
 consecutive runs or search for a sequence of events.
 
-**0.2.1** is the first release under the name SeqFrame; a 0.3.0 Public Preview
-is planned. This README uses the current API. The
+**0.3.0** is a Public Preview. This README uses the current API. The
 [v0.5 API](https://github.com/seqframe/seqframe/tree/main/docs/proposals/v0.5)
 will introduce breaking changes without compatibility shims.
 
-SeqFrame was called **LTSeq** before this release. `ltseq` 0.1.0 stays on PyPI
+SeqFrame was called **LTSeq** before 0.2.1. `ltseq` 0.1.0 stays on PyPI
 under the old name. To move to SeqFrame, import `SeqFrame` from `seqframe`
 instead of `LTSeq` from `ltseq`, and catch `SeqFrameError` instead of
 `LTSeqError`; the old names have no aliases. The

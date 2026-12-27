@@ -13,7 +13,7 @@ body:
     attributes:
       label: SeqFrame version
       description: 'The output of `python -c "import seqframe; print(seqframe.__version__)"`. For a source build, also give the commit (`git rev-parse HEAD`).'
-      placeholder: "0.2.1"
+      placeholder: "0.3.0"
     validations:
       required: true
   - type: dropdown

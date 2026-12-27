@@ -2,7 +2,7 @@
 
 # SeqFrame installed-API reference
 
-**Package version 0.2.1, built from this commit.** This page lists the public API of the `seqframe` package as it is installed, not the v0.5 target. For a released version, read this page at that release's tag. The [v0.5 API contract](../proposals/v0.5/README.md) is the target and is not implemented; the [pre-v0.5 archive](../archive/pre-v0.5-api.md) is history. The [support matrix](support.md) and the [known limitations](limitations.md) go with this page.
+**Package version 0.3.0, built from this commit.** This page lists the public API of the `seqframe` package as it is installed, not the v0.5 target. For a released version, read this page at that release's tag. The [v0.5 API contract](../proposals/v0.5/README.md) is the target and is not implemented; the [pre-v0.5 archive](../archive/pre-v0.5-api.md) is history. The [support matrix](support.md) and the [known limitations](limitations.md) go with this page.
 
 How it is made: names, signatures, defaults and the one-line descriptions are read from the installed package and its docstrings; which classes are public, and the notes, come from [`api.toml`](api.toml); the v0.5 column is the action the [v0.5 API inventory](../proposals/v0.5/review/inventory.md#b-api-inventory-and-review) gives the name. `test_api_reference.py` fails when this page, the package, its stubs or the inventory drift apart.
 
