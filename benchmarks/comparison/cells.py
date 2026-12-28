@@ -41,6 +41,10 @@ WORKLOADS = (
 )
 
 
+# The keys each query relies on the file being sorted by.
+ORDERED_BY = {"sessions": HITS_KEYS, "funnel": HITS_KEYS, "features": SERIES_KEYS, "top_urls": ()}
+
+
 @dataclass(frozen=True)
 class Cell:
     workload: str
@@ -69,8 +73,7 @@ def cell(workload: str, engine: str, variant: str) -> Callable[[Callable[[Any], 
     """Register the decorated function as the timed region of a cell."""
 
     def register(run: Callable[[Any], Any]) -> Callable[[Any], Any]:
-        dataset = next(w.dataset for w in WORKLOADS if w.name == workload)
-        keys = HITS_KEYS if dataset == "hits" else SERIES_KEYS
+        keys = ORDERED_BY[workload]
 
         def setup(path: str, threads: int, memory: str) -> Any:
             return SETUPS[engine](path, threads, memory, keys)
@@ -92,7 +95,10 @@ def seqframe_setup(path: str, threads: int, memory: str, keys: tuple[str, ...]) 
     # A table keeps the partition count in effect when its reader ran, but the
     # Parquet kernels read it when they run, so the pin stays for the process.
     pinned_engine(target_partitions=threads).__enter__()
-    return SeqFrame.read_parquet(path).assume_sorted(*keys)
+    table = SeqFrame.read_parquet(path)
+    # A declared order makes the scan one partition, so a query that needs no
+    # order does not declare one.
+    return table.assume_sorted(*keys) if keys else table
 
 
 @cell("sessions", "seqframe", "kernel")

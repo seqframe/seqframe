@@ -85,6 +85,26 @@ def call(command: list[str]) -> str:
     return done.stdout
 
 
+def usable_memory() -> int:
+    """The machine's memory, or less where a container may use less.
+
+    ``sysconf`` gives the host's. LXC states the container's in
+    ``/proc/meminfo``, Docker in the cgroup.
+    """
+    sizes = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
+    for path, pattern, unit in (
+        ("/proc/meminfo", r"MemTotal:\s+(\d+) kB", 1024),
+        ("/sys/fs/cgroup/memory.max", r"(\d+)", 1),
+    ):
+        try:
+            found = re.match(pattern, Path(path).read_text())
+        except OSError:
+            continue
+        if found:
+            sizes.append(int(found.group(1)) * unit)
+    return min(sizes)
+
+
 def harness_source() -> dict[str, Any]:
     """The checkout this harness ran from. SeqFrame itself is the wheel, not the checkout."""
     git = ["git", "-C", str(HERE)]
@@ -245,7 +265,7 @@ def compare(args: argparse.Namespace) -> int:
         "harness": harness_source(),
         "seqframe": {"version": base["seqframe"], "commit": SEQFRAME_COMMIT, "source": "the wheel on PyPI, by its SHA-256"},
         "requirements_sha256": hashlib.sha256(REQUIREMENTS.read_bytes()).hexdigest(),
-        "host": host.describe(None),
+        "host": {**host.describe(None), "usable_memory_bytes": usable_memory()},
         "settings": {
             "threads": args.threads,
             "rounds": args.rounds,
@@ -309,7 +329,6 @@ def save(directory: Path, record: dict[str, Any]) -> None:
 
 def parse(argv: list[str]) -> argparse.Namespace:
     usable = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
-    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--out", type=Path, required=True, help="directory for run.json and tables.md; must not hold a run")
     parser.add_argument("--data", type=Path, default=HERE.parent / "data" / "hits_sorted.parquet", help="the sorted ClickBench file")
@@ -318,7 +337,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--rounds", type=int, default=3, help="processes per cell (default: 3)")
     parser.add_argument("--warmups", type=int, default=1, help="untimed runs at the start of each process (default: 1)")
     parser.add_argument("--trials", type=int, default=MIN_TRIALS, help=f"timed runs per process, at least {MIN_TRIALS} without --smoke")
-    parser.add_argument("--memory-limit-gib", type=float, default=round(memory * 0.5, 1), help="stop a process that holds more than this (default: half the memory)")
+    parser.add_argument("--memory-limit-gib", type=float, default=round(usable_memory() * 2 / 3 / 2**30, 1), help="stop a process that holds more than this (default: two thirds of the memory)")
     parser.add_argument("--timeout", type=float, default=900, help="seconds one process may take (default: 900)")
     parser.add_argument("--only", metavar="REGEX", help="measure only the cells whose workload/engine/variant matches")
     parser.add_argument("--smoke", action="store_true", help="allow fewer trials and mark the run as no evidence")
