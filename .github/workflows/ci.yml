@@ -24,7 +24,96 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
+  changes:
+    # What the change needs (docs/CI_CHANGE_AWARE.md): `full` runs
+    # build-and-test and memory-harness; `docs-checks`, only the job of that
+    # name; `docs-only`, neither. It compares the merge commit with the base
+    # it would merge into, or a push to main with the commit before it. A
+    # push of more than one commit is `full`: this checkout lacks its base.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      decision: ${{ steps.classify.outputs.decision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Classify the changed paths
+        id: classify
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: |
+          python3 tools/ci_changes.py diff "$BASE" HEAD > "$RUNNER_TEMP/changes.txt"
+          cat "$RUNNER_TEMP/changes.txt"
+          tail -n 1 "$RUNNER_TEMP/changes.txt" >> "$GITHUB_OUTPUT"
+
+  docs-checks:
+    # Documentation that tests read: those tests alone, on one Python version.
+    # The other jobs do not run then, and this one does not run beside them,
+    # since build-and-test runs the same tests.
+    needs: [changes]
+    if: needs.changes.outputs.decision == 'docs-checks'
+    runs-on: ubuntu-latest
+    # A cold cargo cache takes 10-15 minutes to build; the tests, under one.
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust toolchain
+        run: bash tools/install_rust_toolchain.sh
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Name the runner image
+        id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+
+      # build-and-test (3.13)'s entry, restored and never saved: this job
+      # builds less than that one, so its target/ must not take the key.
+      - name: Restore the Cargo cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-${{ steps.image.outputs.os }}-py3.13-cargo-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ steps.image.outputs.os }}-py3.13-cargo-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.0.1
+
+      # One debug build, as in build-and-test (#435).
+      - name: Install Python dependencies
+        run: uv sync --locked --group dev --no-install-project
+
+      - name: Build Rust extension
+        run: uv run --no-sync maturin develop --locked
+
+      - name: Check the extension build
+        run: uv run --no-sync python tools/check_extension_build.py
+
+      # An assignment, so that the step fails if the list cannot be read;
+      # pytest without arguments would run the whole suite.
+      - name: Run the tests that read documentation
+        run: |
+          tests="$(python3 tools/ci_changes.py docs-tests)"
+          uv run --no-sync pytest $tests -n 4 --dist worksteal -v -rs --durations=10
+
+      - name: Check nothing resynced the environment or rebuilt the extension
+        run: |
+          uv sync --locked --group dev --no-install-project --inexact --check
+          uv run --no-sync python tools/check_extension_build.py
+
   build-and-test:
+    needs: [changes]
+    if: needs.changes.outputs.decision == 'full'
     # requires-python admits every version from 3.13 up, so the Python suite
     # runs on each supported minor version (#254). The Rust steps do not
     # depend on the Python version, so they run in the first entry only.
@@ -143,7 +232,14 @@ jobs:
       # the suite's profile (#434). One worker per CPU of ubuntu-latest, with
       # work stealing (docs/CI_PARALLEL_TESTS.md).
       - name: Run tests
-        run: uv run --no-sync pytest py-seqframe/tests/ -n 4 --dist worksteal -v -rs --durations=50 --junitxml=pytest-results.xml
+        run: uv run --no-sync python -m pytest py-seqframe/tests/ -n 4 --dist worksteal -v -rs --durations=50 --junitxml=pytest-results.xml -p tools.pytest_file_audit --file-audit "$RUNNER_TEMP/file-audit"
+
+      # A change to documentation runs only the tests known to read it, so a
+      # new test that reads a page must be named in tools/ci_changes.py. The
+      # run above recorded which test opened which page; this fails, in the
+      # pull request that adds the test, when the rules do not know of one.
+      - name: Check the documentation the tests read against the skip rules
+        run: uv run --no-sync python tools/ci_changes.py audit "$RUNNER_TEMP"/file-audit/*.txt
 
       - name: Upload the test report
         if: ${{ !cancelled() }}
@@ -211,6 +307,8 @@ jobs:
           echo "\`$line\`" >> "$GITHUB_STEP_SUMMARY"
 
   memory-harness:
+    needs: [changes]
+    if: needs.changes.outputs.decision == 'full'
     # Peak-memory harness (#274): each run reads an input of ten budgets in a
     # process of its own, so it runs beside the main job, not inside it.
     runs-on: ubuntu-latest
@@ -297,26 +395,24 @@ jobs:
           echo "\`$line\`" >> "$GITHUB_STEP_SUMMARY"
 
   ci-gate:
-    # The one check a ruleset would require for this workflow (#442,
+    # The one check main's ruleset requires for this workflow (#442,
     # docs/CI_CHANGE_AWARE.md). It needs every other job and runs whatever
-    # they ended with, so it reports on every run: it passes only when each
-    # of them succeeded, and fails when one failed, was cancelled, was
-    # skipped or is missing from its results. A required check on a job
-    # that was skipped would pass on GitHub; this gate never lets a job that
-    # did not run count as passing. No job is skipped on any change, so the
-    # gate allows no skip (--may-skip). test_ci_gate.py checks that its two
-    # lists name every other job of the workflow, and nothing else.
-    needs: [build-and-test, memory-harness]
+    # they ended with, so it reports on every run. A required check on a job
+    # that was skipped would pass on GitHub; this gate passes a skip only for
+    # the jobs that `changes` decided this change does not need, and fails
+    # when any other job failed, was cancelled, was skipped or is missing.
+    # test_ci_gate.py checks its lists against the jobs and their conditions.
+    needs: [changes, docs-checks, build-and-test, memory-harness]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
-      - name: Check every job succeeded
+      - name: Check every job this change needs succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: python3 tools/ci_gate.py --expect build-and-test memory-harness
+        run: python3 tools/ci_gate.py --expect changes docs-checks build-and-test memory-harness --decision-job changes --may-skip full=docs-checks docs-checks=build-and-test,memory-harness docs-only=docs-checks,build-and-test,memory-harness
 
   ci-report:
     # Continuous CI performance reporting (#445, docs/CI_REPORTING.md). It

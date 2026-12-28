@@ -53,13 +53,13 @@ CI = job_keys(WORKFLOWS / "ci.yml")
 MACOS = job_keys(WORKFLOWS / "macos.yml")
 RELEASE_PLATFORM = job_keys(WORKFLOWS / "release-platform.yml")
 # The jobs that run the Python suite, the tutorials or the memory harness.
-SUITE_JOBS = [CI["build-and-test"], CI["memory-harness"], MACOS["linux"], MACOS["macos"], RELEASE_PLATFORM["test"]]
+SUITE_JOBS = [CI["docs-checks"], CI["build-and-test"], CI["memory-harness"], MACOS["linux"], MACOS["macos"], RELEASE_PLATFORM["test"]]
 
 PER_TEST_SECONDS = float(PYTEST_INI["faulthandler_timeout"])
 
 
 def test_the_workflows_parse_into_their_jobs():
-    assert set(CI) == {"build-and-test", "memory-harness", "ci-gate", "ci-report"}
+    assert set(CI) == {"changes", "docs-checks", "build-and-test", "memory-harness", "ci-gate", "ci-report"}
     assert set(MACOS) == {"linux", "macos", "platform-skips"}
     assert set(RELEASE_PLATFORM) == {"wheels", "test"}
 

@@ -68,9 +68,9 @@ PYTHON_JOBS = [name for name, commands in JOBS.items() if uv_commands(commands, 
 
 
 def test_the_workflow_parses_into_its_jobs():
-    assert set(CI_JOBS) == {"build-and-test", "memory-harness", "ci-gate", "ci-report"}
+    assert set(CI_JOBS) == {"changes", "docs-checks", "build-and-test", "memory-harness", "ci-gate", "ci-report"}
     assert set(MACOS_JOBS) == {"linux", "macos", "platform-skips"}
-    assert PYTHON_JOBS == ["build-and-test", "memory-harness", "linux", "macos"]
+    assert PYTHON_JOBS == ["docs-checks", "build-and-test", "memory-harness", "linux", "macos"]
 
 
 @pytest.mark.parametrize("job", PYTHON_JOBS)
@@ -94,7 +94,7 @@ def test_the_job_builds_the_extension_once_in_the_debug_profile(job):
     assert builds == ["uv run --no-sync maturin develop --locked"]
 
 
-@pytest.mark.parametrize("job", ["build-and-test", "memory-harness"])
+@pytest.mark.parametrize("job", ["docs-checks", "build-and-test", "memory-harness"])
 def test_the_build_is_checked_after_it_and_after_the_last_python_step(job):
     commands = JOBS[job]
     checks = [i for i, c in enumerate(commands) if c == "uv run --no-sync python tools/check_extension_build.py"]

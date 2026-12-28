@@ -1,19 +1,25 @@
-"""Record which tracked files of the repository a test run opens (#442).
+"""Record which tracked files of the repository a test run opens, and which test opened each (#442).
 
-`tools/ci_changes.py` says which documentation no check reads. This plugin
-tests that claim against a run: it installs an audit hook for Python's `open`
-event, keeps each opened path that git tracks, and when the process ends
-writes them, one per line, to a file of its own in the directory given:
+`tools/ci_changes.py` says which documentation no check reads and which tests
+read the rest. This plugin tests both claims against a run: it installs an
+audit hook for Python's `open` event, keeps each opened path that git tracks
+with the test that was running (`file::test`, without parameters) or the file
+being collected, and when the process ends writes them, one `path<TAB>reader`
+per line, to a file of its own in the directory given. `ci.yml` does this on
+every full run:
 
-    PYTHONPATH=tools pytest py-seqframe/tests/ -p pytest_file_audit --file-audit DIR
+    python -m pytest py-seqframe/tests/ -p tools.pytest_file_audit --file-audit DIR
     python tools/ci_changes.py audit DIR/*.txt
 
 Each process writes `DIR/<name>.txt`, where the name is the xdist worker's
 (`gw0`, ...) or `main`, so the plugin works under `-n`. What it cannot see:
 files opened by native code (Arrow, DataFusion and the Rust extension read
-data files without Python's `open`) and files opened by a subprocess, such
-as a notebook kernel or a script a test runs with `sys.executable`. Those
-are covered by reading the tests, not by this hook (docs/CI_CHANGE_AWARE.md).
+data files without Python's `open`), files compiled into the Rust tests
+(`include_str!`; test_ci_changes.py checks those) and files opened by a
+subprocess, such as a notebook kernel or a script a test runs with
+`sys.executable`. The last are covered by reading the tests, not by this hook
+(docs/CI_CHANGE_AWARE.md). A read that a helper caches counts for the first
+test of the process that asked for it.
 
 Only the standard library is used; the hook never raises.
 """
@@ -23,6 +29,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -33,7 +40,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         "--file-audit",
         metavar="DIR",
         default=None,
-        help="write the tracked repository files this process opens to DIR/<worker>.txt",
+        help="write the tracked repository files this process opens, and the test that opened each, to DIR/<worker>.txt",
     )
 
 
@@ -44,6 +51,30 @@ def tracked_files(root: Path) -> set[str]:
     return {p for p in os.fsdecode(out).split("\0") if p}
 
 
+# What is being collected or run: "" outside both.
+reader = ""
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector: pytest.Collector) -> Generator[None, object, object]:
+    global reader
+    reader = collector.nodeid.partition("::")[0]
+    try:
+        return (yield)
+    finally:
+        reader = ""
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_protocol(item: pytest.Item) -> Generator[None, object, object]:
+    global reader
+    reader = item.nodeid.partition("[")[0]
+    try:
+        return (yield)
+    finally:
+        reader = ""
+
+
 def pytest_configure(config: pytest.Config) -> None:
     directory = config.getoption("--file-audit")
     if not directory:
@@ -51,7 +82,7 @@ def pytest_configure(config: pytest.Config) -> None:
     root = Path(config.rootpath).resolve()
     tracked = tracked_files(root)
     prefix = str(root) + os.sep
-    opened: set[str] = set()
+    opened: set[tuple[str, str]] = set()
 
     def hook(event: str, args: tuple) -> None:
         if event != "open" or not args:
@@ -64,7 +95,7 @@ def pytest_configure(config: pytest.Config) -> None:
             if path.startswith(prefix):
                 relative = path[len(prefix) :].replace(os.sep, "/")
                 if relative in tracked:
-                    opened.add(relative)
+                    opened.add((relative, reader))
         except Exception:  # an audit hook that raises breaks the caller's open
             pass
 
@@ -72,7 +103,7 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[OPENED] = (Path(directory), opened)
 
 
-OPENED = pytest.StashKey[tuple[Path, set[str]]]()
+OPENED = pytest.StashKey[tuple[Path, set[tuple[str, str]]]]()
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
@@ -82,4 +113,4 @@ def pytest_unconfigure(config: pytest.Config) -> None:
     directory, opened = entry
     directory.mkdir(parents=True, exist_ok=True)
     name = os.environ.get("PYTEST_XDIST_WORKER", "main")
-    (directory / f"{name}.txt").write_text("".join(f"{p}\n" for p in sorted(opened)), encoding="utf-8")
+    (directory / f"{name}.txt").write_text("".join(f"{path}\t{by}\n" for path, by in sorted(opened)), encoding="utf-8")

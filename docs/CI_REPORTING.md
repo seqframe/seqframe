@@ -64,7 +64,8 @@ jobs could not be read is `unknown`. Either has no run-level figures, and
 
 A run is compared only with runs of its cohort: the same workflow, the same
 run kind (push to `main`, pull request, ...), the same matrix identity (the
-sorted job names, as in `docs/CI_BASELINE.md`) and the same cache class
+sorted names of the jobs that ran, as in `docs/CI_BASELINE.md`, so the
+short runs of documentation changes are a cohort of their own) and the same cache class
 (`exact`, `partial`, `cold`, `unknown`). A cold-cache run is never measured
 against warm ones, and adding a job or a Python version starts a new cohort
 instead of reading as a regression.

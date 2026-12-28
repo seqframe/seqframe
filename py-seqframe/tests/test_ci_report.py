@@ -77,7 +77,7 @@ def job(jid, name, start, end, conclusion="success", created=0, labels=("ubuntu-
     }
 
 
-GATE = 3  # The gate's place in `ci_jobs`; the jobs before the report are `[: GATE + 1]`.
+GATE = 5  # The gate's place in `ci_jobs`; the jobs before the report are `[: GATE + 1]`.
 
 
 def ci_jobs(slow_end=1800, gate_status="completed", failure=None):
@@ -86,6 +86,8 @@ def ci_jobs(slow_end=1800, gate_status="completed", failure=None):
         job(1, "build-and-test (3.13)", 5, 1500, "failure" if failure == 1 else "success"),
         job(2, "build-and-test (3.14)", 20, slow_end),
         job(5, "memory-harness", 4, 900),
+        job(6, "changes", 1, 3, steps=[]),
+        job(7, "docs-checks", 3, 3, "skipped", steps=[]),
         job(8, "ci-gate", slow_end + 50, slow_end + 60, "failure" if failure else "success", steps=[]),
         job(9, "ci-report", slow_end + 70, slow_end + 70, status="in_progress", steps=[]),
     ]
@@ -188,9 +190,10 @@ def summary(
 
 
 def test_the_needs_of_ci_yml():
-    assert NEEDS["ci-gate"] == ["build-and-test", "memory-harness"]
+    assert NEEDS["ci-gate"] == ["changes", "docs-checks", "build-and-test", "memory-harness"]
     assert NEEDS["ci-report"] == ["ci-gate"]
-    assert NEEDS["build-and-test"] == []
+    assert NEEDS["build-and-test"] == ["changes"]
+    assert NEEDS["changes"] == []
 
 
 def test_the_needs_reader_takes_a_scalar_a_flow_list_and_a_block_list():
@@ -222,10 +225,11 @@ def test_the_critical_path_walks_back_through_what_each_job_waited_for():
     jobs = [*ci_jobs()[: GATE + 1], job(10, "compare", 1810, 1840, steps=[])]
     path = cr.critical_path(jobs, needs, START)
     names = [link["name"] for link in path["jobs"]]
-    assert names == ["build-and-test (3.14)", "compare", "ci-gate"]
+    assert names == ["changes", "build-and-test (3.14)", "compare", "ci-gate"]
     assert path["total_s"] == 1860
     assert sum(link["wait_s"] + link["execution_s"] for link in path["jobs"]) == path["total_s"]
-    assert path["jobs"][0]["wait_s"] == 20  # from the attempt's start
+    assert path["jobs"][0]["wait_s"] == 1  # from the attempt's start
+    assert path["jobs"][1]["wait_s"] == 17  # from the end of changes
 
 
 def test_the_critical_path_is_unknown_for_a_job_the_workflow_does_not_name():
@@ -340,7 +344,7 @@ def test_the_summary_of_a_run_reporting_itself():
     assert "ci-report" not in s["shape"]
     assert s["wall_s"] == 1860 and s["first_feedback_s"] == 1860
     assert s["critical_path"]["total_s"] == s["wall_s"]
-    assert s["runner_minutes"] == {"linux": 25 + 30 + 15 + 1}  # 1495 s, 1780 s, 896 s and 10 s, each rounded up
+    assert s["runner_minutes"] == {"linux": 25 + 30 + 15 + 1 + 1}  # 1495 s, 1780 s, 896 s, 2 s and 10 s, each rounded up
     assert s["queue"]["max_s"] == 1850  # the gate was created at the start and started at the end
     assert s["cache"] == "exact"
     by_name = {j["name"]: j for j in s["jobs"]}
@@ -424,7 +428,7 @@ def test_a_rerun_listing_only_the_jobs_it_reran_is_partial():
     logs = {11: metrics_log(), 18: ""}
     s = cr.summarise_run(run, jobs, logs, {}, NEEDS, run_jobs=every_attempts_jobs())
     assert s["attempt_scope"] == "partial"
-    assert s["missing_jobs"] == ["build-and-test (3.14)", "memory-harness"]
+    assert s["missing_jobs"] == ["build-and-test (3.14)", "changes", "docs-checks", "memory-harness"]
     assert "lacks" in s["attempt_note"]
     assert s["wall_s"] is None and s["first_feedback_s"] is None and s["runner_minutes"] is None
     assert s["critical_path"]["jobs"] is None and "partial" in s["critical_path"]["reason"]

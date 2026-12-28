@@ -166,7 +166,7 @@ def job_family(name: str) -> str:
 def matrix_shape(jobs: list[dict[str, Any]]) -> str:
     """The run's matrix identity, so runs of an older or newer matrix are not pooled.
 
-    It is every job's full name, sorted: "build-and-test (3.13) +
+    It is the full name of every job that ran, sorted: "build-and-test (3.13) +
     build-and-test (3.14) + memory-harness". GitHub names a matrix job
     after its job id and all of its matrix values unless the workflow sets
     `name:`, so two runs share an identity only when they ran the same
@@ -174,10 +174,14 @@ def matrix_shape(jobs: list[dict[str, Any]]) -> str:
     identity. A name that occurs more than once in a run (a `name:` that
     leaves a matrix value out) is marked "×n"; such entries cannot be told
     apart from the API, which `ambiguous_jobs` reports.
+
+    A skipped job is left out: a change to documentation skips the build
+    (docs/CI_CHANGE_AWARE.md), and its run must not be pooled with full ones.
     """
     counts: dict[str, int] = defaultdict(int)
     for job in jobs:
-        counts[job["name"]] += 1
+        if job.get("conclusion") != "skipped":
+            counts[job["name"]] += 1
     return " + ".join(f"{name}×{n}" if n > 1 else name for name, n in sorted(counts.items()))
 
 

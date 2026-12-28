@@ -187,6 +187,16 @@ def test_matrix_shape_separates_old_and_new_matrices():
     assert cb.matrix_shape(new) == "build-and-test (3.13) + build-and-test (3.14) + macos (3.13) + macos (3.14) + memory-harness"
 
 
+def test_matrix_shape_separates_the_runs_a_documentation_change_shortens():
+    def run(**conclusions):
+        return [{"name": name.replace("_", "-"), "conclusion": c} for name, c in conclusions.items()]
+
+    full = run(changes="success", docs_checks="skipped", build_and_test="success")
+    checks = run(changes="success", docs_checks="success", build_and_test="skipped")
+    neither = run(changes="success", docs_checks="skipped", build_and_test="skipped")
+    assert [cb.matrix_shape(r) for r in (full, checks, neither)] == ["build-and-test + changes", "changes + docs-checks", "changes"]
+
+
 def test_matrix_shape_separates_equal_sized_matrices_with_different_entries():
     # Swapping 3.13 for 3.15 keeps two entries per job, but not the matrix (R1-F2).
     old = [{"name": "build-and-test (3.13)"}, {"name": "build-and-test (3.14)"}]
@@ -228,7 +238,7 @@ def test_run_metrics_queue_execution_wall_feedback_and_minutes():
     ]
     m = cb.run_metrics(run, jobs)
     assert m["kind"] == "pr"
-    assert m["shape"] == "build-and-test (3.13) + macos (3.13) + platform-skips (3.13)"
+    assert m["shape"] == "build-and-test (3.13) + macos (3.13)"
     # The skipped job never started; the wall time ends with the last job that ran.
     assert m["wall_s"] == 636
     assert m["first_failure_s"] == 300

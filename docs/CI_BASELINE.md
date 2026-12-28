@@ -300,7 +300,7 @@ when it was created and how it ended. `--provenance` prints only that, with
 the coverage and the rules, small enough to publish beside the figures.
 
 `report` groups runs by workflow, kind and *matrix identity*: the sorted
-full names of the run's jobs, e.g. `build-and-test (3.13) + build-and-test
+full names of the jobs that ran (since 2026-12-28 without skipped ones), e.g. `build-and-test (3.13) + build-and-test
 (3.14) + macos (3.13) + macos (3.14) + memory-harness + platform-skips
 (3.13) + platform-skips (3.14)`. GitHub names a matrix job after its job
 id and all its matrix values unless the workflow sets `name:` (none of
