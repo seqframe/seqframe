@@ -1,7 +1,7 @@
 name: CI
 
-# Linux only. The macOS suite runs in macos.yml, on version tags and by hand:
-# waiting for macOS runners failed pull requests that had nothing wrong with
+# Linux only. The macOS suite runs in macos.yml, daily, on version tags and by
+# hand: waiting for macOS runners failed pull requests that had nothing wrong with
 # them (docs/CI_CHANGE_AWARE.md, "macOS runs outside the gate").
 
 on:

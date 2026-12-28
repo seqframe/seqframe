@@ -94,7 +94,8 @@ needs no ruleset change, only the gate's two lists.
 Until 2026-12-26 `ci.yml` ran the suite on macOS on every pull request and
 push to `main` (#329), and the gate required it. On that day the owner
 decided that macOS runs only on a version tag and by hand. The jobs moved
-to `macos.yml`.
+to `macos.yml`. On 2026-12-28 the owner added a daily run on `main`, for days
+with new commits ("The daily run" below).
 
 **Why.** Of the 40 latest runs of `ci.yml` before the change, 6 failed. In 4
 of those the only cause was that both `macos` jobs were cancelled after 15
@@ -106,8 +107,28 @@ left `main` red, until someone re-ran it.
 other (run 50863036550, for #582) four cases of `test_lazy_tail.py` failed on
 macOS alone, the same four on both Python versions, all at a partition count
 of twice the CPU count. That was no runner problem, and the pull request
-would now merge with it. Such a failure is found by a manual run or at the
-next tag, and the longer it waits, the more commits it can be in.
+would now merge with it. Such a failure is found by the next daily run, among
+the commits merged since the one before it, or sooner by a manual run.
+
+**The daily run.** It starts at 11:17 UTC on `main`'s latest commit. Its
+`new-commits` job skips the suite when `macos.yml` already ran on that
+commit, whatever started that run and whether it passed; only a cancelled run
+does not count. So a failure is reported once and re-run by hand, and a
+commit tested by hand or by its tag is not tested again. The job asks about
+the commit and not about the last 24 hours because GitHub can delay or drop a
+scheduled run, and a time window would then miss merges. If the job itself
+fails, the suite runs. GitHub disables the schedule of a public repository
+after 60 days without activity in it.
+
+Any commit counts as new, documentation included. This run is no gate, so
+skipping documentation would risk little, but it would also save almost
+nothing: from 2026-11-28 to 2026-12-28 `main` had new commits on 27 days,
+counted from one 11:17 UTC to the next, and on none of them were all the
+changes `docs-only` by the path rules below. It would also need a harder
+question than whether this commit was tested: everything changed since the
+last commit whose suite really ran, or code merged before a documentation
+commit would be missed. Days with only documentation becoming common, or
+macOS runners becoming scarce, would be a reason to look again.
 
 **Why another workflow and not a skipped job.** With `--may-skip` the gate
 would have to accept a `macos` job that did not run, which it exists to
