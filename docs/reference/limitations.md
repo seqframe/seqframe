@@ -12,7 +12,7 @@ Each active entry states what it affects, when it applies, what happens, the wor
 
 Listing an entry here waives nothing. A silent wrong result, a lost promised order, data loss or a crash in an advertised workflow is a release blocker under #321 (G1) until it is fixed or the owner removes that workflow from the release's scope; this page records such cases, it does not accept them. Where the owner has decided, the entry's class links the decision: [#572](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901) accepted a narrower tie-order guarantee for 0.3.0 and had #585, #587 and #588 documented here, with their fixes left to those issues.
 
-Each entry was checked again for 0.3.0. The "candidate wheel" below is the 0.3.0 candidate's Linux x86-64 wheel, built from `0d6b493` and identified by its hash in the [release-candidate record](support.md#release-candidate-record). One-off runs used it on Python 3.13 with pyarrow 27.0.0, on eight CPUs. Every cell of that record also ran the test modules named under Evidence on the candidate's wheel, and none of their tests failed. Some were skipped there, because they need another platform or something the runner lacks; the [candidate record](https://github.com/seqframe/seqframe/issues/333#issuecomment-8114588093) groups the skips by reason, and an entry says so where a skip leaves one of its points unchecked. This page was updated after `0d6b493`, so the copy at the `v0.3.0` tag lacks these results and the entries on [Ctrl-C](#ctrl-c-does-not-stop-a-running-query) and on [reading a Cursor twice](#a-cursor-can-be-read-only-once).
+Each entry was checked again for 0.3.0. The "candidate wheel" below is the 0.3.0 candidate's Linux x86-64 wheel, built from `0d6b493` and identified by its hash in the [release-candidate record](support.md#release-candidate-record). One-off runs used it on Python 3.13 with pyarrow 27.0.0, on eight CPUs. Every cell of that record also ran the test modules named under Evidence on the candidate's wheel, and none of their tests failed. Some were skipped there, because they need another platform or something the runner lacks; the [candidate record](https://github.com/seqframe/seqframe/issues/333#issuecomment-8114588093) groups the skips by reason, and an entry says so where a skip leaves one of its points unchecked. This page was updated after `0d6b493`, so the copy at the `v0.3.0` tag lacks these results and the entries on [Ctrl-C](#ctrl-c-does-not-stop-a-running-query), on [empty CSV files](#write_csv-of-a-query-that-matches-no-rows-writes-an-empty-file) and on [reading a Cursor twice](#a-cursor-can-be-read-only-once).
 
 Code blocks followed by an **Expected output** block run in `test_api_reference.py` and must print exactly that output.
 
@@ -209,6 +209,17 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Owner:** #320 (merged as `2075c03`); #334 (no directory flush and no opt-out).
 - **Evidence:** the `write_csv()` and `write_parquet()` docstrings; the CHANGELOG (Unreleased → Fixed, #259); `test_atomic_writers.py`.
 - **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel, by `test_atomic_writers.py` and by a write killed midway, which left its temporary file and no output. Two of its tests, on a file that is itself a mount point, were skipped in all nine cells: the Linux runners do not allow `unshare -rm`, and macOS has no mount namespaces. They passed in a separate run on the candidate wheel, so that point is checked on Linux x86-64 only. The ACL, `/proc` and `LD_PRELOAD` tests ran only in the cells of the platform they are for. The power-loss and `/mnt/c` points were not exercised.
+
+### write_csv of a query that matches no rows writes an empty file
+
+- **Affects:** `write_csv`.
+- **Precondition:** the table is the result of an operation, such as `filter`, `head(0)`, `slice`, `distinct` or `group_by().agg()`, and it has no rows. A table made by `from_arrow` from data without rows is not affected.
+- **Behavior:** the file has 0 bytes: the header is missing and there is no error. `read_csv` reads it as a table without columns, and `pandas.read_csv` raises `EmptyDataError`.
+- **Workaround:** `table.to_pandas().to_csv(path, index=False)` writes the header for such a result. It does not replace the file atomically, and pandas formats some values differently.
+- **Class:** defect.
+- **Owner:** [#634](https://github.com/seqframe/seqframe/issues/634). `write_parquet` of such a result raises `ValueError` and belongs to [#518](https://github.com/seqframe/seqframe/issues/518).
+- **Evidence:** `write_csv_impl` in `src/ops/io.rs`, which writes the header with the first batch; one-off runs. No test covers it yet.
+- **Checked:** `0d6b493`, 2026-12-28, on the published 0.3.0 wheel for Linux x86-64: each operation above, over data from memory, sorted or not, and from a Parquet and a CSV file, wrote 0 bytes, and the workaround wrote the header.
 
 ### Expression names outside the reference
 
