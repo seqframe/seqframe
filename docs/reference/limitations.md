@@ -12,7 +12,7 @@ Each active entry states what it affects, when it applies, what happens, the wor
 
 Listing an entry here waives nothing. A silent wrong result, a lost promised order, data loss or a crash in an advertised workflow is a release blocker under #321 (G1) until it is fixed or the owner removes that workflow from the release's scope; this page records such cases, it does not accept them. Where the owner has decided, the entry's class links the decision: [#572](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901) accepted a narrower tie-order guarantee for 0.3.0 and had #585, #587 and #588 documented here, with their fixes left to those issues.
 
-Each entry was checked again for 0.3.0. The "candidate wheel" below is the 0.3.0 candidate's Linux x86-64 wheel, built from `0d6b493` and identified by its hash in the [release-candidate record](support.md#release-candidate-record). One-off runs used it on Python 3.13 with pyarrow 27.0.0, on eight CPUs. Every cell of that record also ran the test modules named under Evidence on the candidate's wheel, and none of their tests failed. Some were skipped there, because they need another platform or something the runner lacks; the [candidate record](https://github.com/seqframe/seqframe/issues/333#issuecomment-8114588093) groups the skips by reason, and an entry says so where a skip leaves one of its points unchecked. This page was updated after `0d6b493`, so the copy at the `v0.3.0` tag lacks these results and the entry on [Ctrl-C](#ctrl-c-does-not-stop-a-running-query).
+Each entry was checked again for 0.3.0. The "candidate wheel" below is the 0.3.0 candidate's Linux x86-64 wheel, built from `0d6b493` and identified by its hash in the [release-candidate record](support.md#release-candidate-record). One-off runs used it on Python 3.13 with pyarrow 27.0.0, on eight CPUs. Every cell of that record also ran the test modules named under Evidence on the candidate's wheel, and none of their tests failed. Some were skipped there, because they need another platform or something the runner lacks; the [candidate record](https://github.com/seqframe/seqframe/issues/333#issuecomment-8114588093) groups the skips by reason, and an entry says so where a skip leaves one of its points unchecked. This page was updated after `0d6b493`, so the copy at the `v0.3.0` tag lacks these results and the entries on [Ctrl-C](#ctrl-c-does-not-stop-a-running-query) and on [reading a Cursor twice](#a-cursor-can-be-read-only-once).
 
 Code blocks followed by an **Expected output** block run in `test_api_reference.py` and must print exactly that output.
 
@@ -286,6 +286,17 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Owner:** ADR 0005, ADR 0010.
 - **Evidence:** [ADR 0005](../adr/0005-no-materialization-rule.md), [ADR 0010](../adr/0010-four-table-object-types.md), `test_no_materialization_rule.py`.
 - **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel, by calling each on an input whose execution fails: an eager step raises at the call. `pivot` raised only when the failing column was the one it pivots on, since it reads only that column early. `update` and `delete(predicate)` are lazy. The `first().count()` path was checked in the source only, at `28dc317`.
+
+### A Cursor can be read only once
+
+- **Affects:** the `Cursor` that `scan()` and `scan_parquet()` return: iteration, `count()`, `to_pandas()` and `to_arrow()`.
+- **Precondition:** the cursor has been read before, in part or to its end. `count()` reads it too.
+- **Behavior:** each of these reads what is left. After a full read, a second one gives no rows and no error: `count()` returns 0, `to_pandas()` an empty frame and `to_arrow()` an empty table whose columns have type `null`. After one batch of a loop, `to_pandas()` returns the rows of the later batches only.
+- **Workaround:** call `scan()` or `scan_parquet()` again for each pass, or use `read_csv()` or `read_parquet()`, whose tables can be read any number of times. `cursor.exhausted` is `True` after a full read.
+- **Class:** deliberate: a cursor is a one-pass stream, and its methods are documented to read the remaining batches.
+- **Owner:** [#498](https://github.com/seqframe/seqframe/issues/498), which replaces `Cursor` with `to_batches()` on a table. Each call of that starts a new read.
+- **Evidence:** the docstrings of `Cursor`; `test_streaming.py` checks that a full read and `count()` leave the cursor exhausted; one-off runs for what a later read returns.
+- **Checked:** `0d6b493`, 2026-12-28, on the published 0.3.0 wheel for Linux x86-64: a CSV and a Parquet file of 20,000 rows, each read again after a loop, after `to_pandas()` and after `count()`, and after one batch of 16,384 rows, which left 3,616.
 
 ### `fold` over dictionary columns in very short chunks
 
