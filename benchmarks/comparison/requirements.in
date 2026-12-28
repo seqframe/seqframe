@@ -1,0 +1,8 @@
+# The engines the comparison measures (#331), pinned. requirements.txt is compiled
+# from this file; the command is in its first lines.
+seqframe==0.3.0
+duckdb==2.0.1
+pandas==3.1.2
+polars==2.2.0
+pyarrow==26.0.1
+numpy==2.5.5

@@ -319,6 +319,17 @@ rows where step 1 matched; any other steps are each evaluated over the whole
 batch. Both paths evaluate step predicates with SeqFrame's own evaluator rather
 than DataFusion, and that evaluator has no implicit type coercion (#188).
 
+## Comparing SeqFrame with Other Engines
+
+`bench_vs.py` checks SeqFrame against DuckDB and is quick to run, but it is not
+evidence for a performance claim: both engines share one process, its memory
+column is a difference and not a peak, and it measures whichever build is
+installed. For that, `benchmarks/comparison` measures the published wheel, DuckDB, pandas and
+Polars at pinned versions, each cell in fresh processes, and checks every
+result. A comparative claim links to a report in
+[`benchmarks/comparison/results`](../benchmarks/comparison/results/); how it measures is in
+[its README](../benchmarks/comparison/README.md).
+
 ## Comparing SeqFrame Builds
 
 The scripts above measure the extension in the current environment. To compare

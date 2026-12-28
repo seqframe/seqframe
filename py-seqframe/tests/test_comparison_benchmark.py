@@ -1,0 +1,263 @@
+"""The comparison harness of #331: the queries agree with a plain Python reference,
+and a wrong answer, a contended cell or an unfinished run cannot become a result.
+
+DuckDB and Polars are in the ``bench`` group only, so their cells are skipped
+where that is not installed; SeqFrame's and pandas' run everywhere.
+"""
+
+import importlib
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+pa = pytest.importorskip("pyarrow")
+import pyarrow.parquet as pq  # noqa: E402
+
+BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
+RESULTS = BENCHMARKS / "comparison" / "results"
+
+
+def load(name):
+    sys.path.insert(0, str(BENCHMARKS))
+    try:
+        return importlib.import_module(f"comparison.{name}")
+    finally:
+        sys.path.remove(str(BENCHMARKS))
+
+
+cells, data, report, run = load("cells"), load("data"), load("report"), load("run")
+
+# (userid, eventtime, watchid, url), in file order. The user IDs differ by one
+# above 2**53, where a float64 no longer tells them apart.
+BIG = 2**60
+A, B, C = (step + "/x" for step in cells.STEPS)
+HITS = [
+    (BIG, 100, 1, A),
+    (BIG, 100, 2, B),
+    (BIG, 1900, 3, C),  # A gap of exactly 1800 s does not start a session.
+    (BIG, 3701, 4, A),  # 1801 s does.
+    (BIG, 3702, 5, B),
+    (BIG + 1, 3703, 1, C),  # Another user: a session of their own, and no funnel.
+    (BIG + 1, 3704, 2, A),
+    (BIG + 1, 3705, 3, "http://liver.ru/"),
+    (BIG + 1, 3706, 4, B),
+    (BIG + 1, 3707, 5, A),
+    (BIG + 1, 3708, 6, B),
+    (BIG + 1, 3709, 7, C),
+    (BIG + 2, 9000, 1, C),
+]
+SESSIONS, FUNNELS = 4, 2
+
+
+@pytest.fixture
+def hits(tmp_path):
+    columns = dict(zip(("userid", "eventtime", "watchid", "url"), zip(*HITS), strict=True))
+    path = tmp_path / "hits.parquet"
+    pq.write_table(pa.table({k: list(v) for k, v in columns.items()}), path, row_group_size=4)
+    return path
+
+
+@pytest.fixture
+def series(tmp_path):
+    path = tmp_path / "series.parquet"
+    data.series(path, 2 * data.ROWS_PER_KEY + 5)
+    return path
+
+
+def expected(workload, hits, series):
+    if workload == "sessions":
+        return SESSIONS
+    if workload == "funnel":
+        return FUNNELS
+    if workload == "top_urls":
+        counts = Counter(row[3] for row in HITS)
+        return [list(pair) for pair in sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))[:10]]
+    rows = pq.read_table(series).to_pylist()
+    prev, mean = [], []
+    for i, row in enumerate(rows):
+        window = [r["v"] for r in rows[max(0, i - cells.WINDOW + 1) : i + 1] if r["key"] == row["key"]]
+        prev.append(window[-2] if len(window) > 1 else None)
+        mean.append(sum(window) / len(window))
+    table = pa.table(
+        {"key": [r["key"] for r in rows], "ts": [r["ts"] for r in rows], "prev": prev, "mean": mean}
+    )
+    return cells.answer(workload, table)
+
+
+def answer(name, hits, series):
+    cell = cells.CELLS[name]
+    module = pytest.importorskip(cell.engine)
+    if cell.engine == "duckdb" and not callable(getattr(module, "connect", None)):
+        pytest.skip("real duckdb not installed (stubbed module registered)")
+    threads = module.thread_pool_size() if cell.engine == "polars" else 2
+    path = series if cell.workload == "features" else hits
+    # The SeqFrame cells pin the partition count for their process; undo it here.
+    core = importlib.import_module("seqframe.seqframe_core")
+    before = core._set_layout_overrides(None, None)
+    try:
+        return cells.answer(cell.workload, cell.run(cell.setup(str(path), threads, "1GiB")))
+    finally:
+        core._set_layout_overrides(*before)
+
+
+@pytest.mark.parametrize("name", list(cells.CELLS))
+def test_every_formulation_gives_the_reference_answer(name, hits, series):
+    assert answer(name, hits, series) == expected(cells.CELLS[name].workload, hits, series)
+
+
+def test_a_table_digest_sees_a_value_a_null_and_not_the_row_order():
+    base = {"key": [1, 1, 2], "ts": [1, 2, 1], "prev": [None, 5, None], "mean": [5.0, 6.0, 7.0]}
+    digest = cells.table_digest(pa.table(base))
+    assert cells.table_digest(pa.table(base).take([2, 0, 1])) == digest
+    # pandas' form of the same column: a float with NaN for the missing values.
+    assert cells.table_digest(pa.table({**base, "prev": [float("nan"), 5.0, float("nan")]})) == digest
+    assert cells.table_digest(pa.table({**base, "prev": [0, 5, None]})) != digest
+    assert cells.table_digest(pa.table({**base, "mean": [5.0, 6.000000000000001, 7.0]})) != digest
+    # Values swapped between rows: each column still holds the same ones.
+    assert cells.table_digest(pa.table({**base, "mean": [6.0, 5.0, 7.0]})) != digest
+
+
+def test_key_order_is_checked_inside_and_between_batches():
+    table = pa.table({"key": [1, 1, 2], "ts": [1, 2, 1]})
+    assert cells.in_key_order(table)
+    assert not cells.in_key_order(table.take([1, 0, 2]))
+    assert not cells.in_key_order(pa.concat_tables([table.slice(2), table.slice(0, 2)]))
+
+
+def test_every_workload_has_every_engine_and_a_duckdb_reference():
+    for workload in cells.WORKLOADS:
+        engines = {c.engine for c in cells.CELLS.values() if c.workload == workload.name}
+        assert engines == set(cells.ENGINES)
+        reference = cells.CELLS[cells.REFERENCE[workload.name]]
+        assert (reference.workload, reference.engine) == (workload.name, "duckdb")
+
+
+def test_describe_reports_an_order_break_between_row_groups(tmp_path):
+    path = tmp_path / "broken.parquet"
+    pq.write_table(pa.table({"key": [2, 3, 0, 1], "ts": [0, 0, 0, 0]}), path, row_group_size=2)
+    about = data.describe(path, ["key", "ts"])
+    assert (about["order_checked"], about["order_breaks"], about["row_groups"]) == (False, 1, 2)
+
+
+# --- The controller, on canned workers -----------------------------------------
+
+
+def trial(wall, value=7, others=0.0):
+    return {"wall_s": wall, "cpu_s": wall, "peak_rss_bytes": 2**30, "other_cpu_s": others, "answer": value}
+
+
+def measured(*trials):
+    return {
+        "status": "measured", "trials": list(trials), "peak_anonymous_bytes": 2**29, "versions": {},
+    }  # fmt: skip
+
+
+@pytest.fixture
+def controller(monkeypatch, tmp_path):
+    """``compare`` with its environment, data and workers replaced; returns its exit status and record."""
+
+    def start(worker, *arguments):
+        monkeypatch.setattr(run, "make_environment", lambda root: Path(sys.executable))
+        about = {"path": tmp_path / "x.parquet", "rows": 10}
+        monkeypatch.setattr(run, "datasets", lambda *_: {"hits": about, "series": about})
+        monkeypatch.setattr(run, "run_worker", lambda python, request, limit, timeout: worker(request))
+        out = tmp_path / "out"
+        status = run.main(["--out", str(out), "--only", "^sessions/", *arguments])
+        return status, json.loads((out / "run.json").read_text()), out
+
+    return start
+
+
+def test_a_complete_run_writes_its_tables(controller):
+    status, record, out = controller(lambda request: measured(*[trial(1.0)] * request["trials"]))
+    assert (status, record["status"]) == (0, "complete")
+    assert all(len(processes) == 3 for processes in record["cells"].values())
+    assert (out / "tables.md").read_text() == report.tables(record)
+
+
+def test_a_wrong_answer_fails_the_run_and_gives_no_table(controller):
+    def worker(request):
+        wrong = request["cell"] == "sessions/polars/streaming" and request["warmups"]
+        return measured(*[trial(1.0)] * 4, trial(1.0, value=8 if wrong else 7))
+
+    status, record, out = controller(worker)
+    assert (status, record["status"]) == (1, "failed")
+    assert "sessions/polars/streaming" in record["reason"]
+    assert not (out / "tables.md").exists()
+    with pytest.raises(SystemExit, match="mean nothing"):
+        report.tables(record)
+
+
+def test_a_refused_build_fails_the_run(controller):
+    def worker(request):
+        return measured(trial(1.0)) if not request["warmups"] else {"status": "refused", "reason": "a local build"}
+
+    status, record, _ = controller(worker)
+    assert (status, record["reason"]) == (1, "the SeqFrame build was refused: a local build")
+
+
+def test_a_contended_cell_is_measured_again_and_its_attempts_are_kept(controller):
+    busy = iter([4.0, 4.0])
+
+    def worker(request):
+        kernel = request["cell"] == "sessions/seqframe/kernel" and request["warmups"]
+        return measured(trial(1.0, others=next(busy, 0.0) if kernel else 0.0))
+
+    _, record, _ = controller(worker, "--rounds", "1")
+    [process] = record["cells"]["sessions/seqframe/kernel"]
+    assert (process["contended"], len(process["contended_attempts"])) == (False, 2)
+
+
+def test_a_cell_that_stays_contended_is_marked(controller):
+    _, _, out = controller(lambda request: measured(trial(1.0, others=4.0)), "--rounds", "1")
+    assert "kernel † |" in (out / "tables.md").read_text()
+
+
+def test_a_cell_over_the_memory_limit_is_reported_and_not_repeated(controller):
+    asked = Counter()
+
+    def worker(request):
+        asked[request["cell"]] += 1
+        if request["cell"] == "sessions/pandas/numpy":
+            return {"status": "memory_limit", "reason": "held more", "peak_anonymous_bytes": 2**33}
+        return measured(trial(1.0))
+
+    status, _, out = controller(worker)
+    assert (status, asked["sessions/pandas/numpy"]) == (0, 1)
+    assert "| pandas | numpy | stopped: out of memory | | | | | 8.00 |" in (out / "tables.md").read_text()
+
+
+def test_a_real_comparison_needs_five_trials_and_a_new_directory(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        run.parse(["--out", str(tmp_path), "--trials", "4"])
+    assert "5 trials" in capsys.readouterr().err
+    assert run.parse(["--out", str(tmp_path), "--trials", "1", "--smoke"]).smoke
+    (tmp_path / "run.json").write_text("{}")
+    with pytest.raises(SystemExit):
+        run.parse(["--out", str(tmp_path)])
+    assert "already holds a run" in capsys.readouterr().err
+
+
+def test_rounds_start_at_different_cells():
+    items = list("abcdef")
+    assert [rotated[0] for rotated in (run.rotated(items, i, 3) for i in range(3))] == ["a", "c", "e"]
+    assert sorted(run.rotated(items, 1, 3)) == items
+
+
+# --- The committed results ----------------------------------------------------
+
+
+@pytest.mark.parametrize("path", sorted(RESULTS.glob("*/run.json")), ids=lambda path: path.parent.name)
+def test_a_committed_report_shows_its_run_unchanged(path):
+    record = json.loads(path.read_text())
+    assert (record["status"], record["smoke"], record["harness"]["dirty"]) == ("complete", False, False)
+    assert report.shown((path.parent / "REPORT.md").read_text()) == report.tables(record).strip()
+    assert all(about["order_checked"] for about in record["datasets"].values())
+    for cell, processes in record["cells"].items():
+        expected_answer = record["references"][cell.split("/")[0]]["answer"]
+        for process in processes:
+            assert not run.wrong_answers(process, expected_answer)
+            assert process["status"] != "measured" or len(process["trials"]) >= run.MIN_TRIALS
