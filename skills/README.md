@@ -1,10 +1,10 @@
 # Agent Skill for SeqFrame
 
-`seqframe/` is a Skill that teaches a coding agent to write SeqFrame queries: it reads `SKILL.md` first and the files in `references/` when it needs them. `evals/` holds 24 tasks that measure whether the Skill helps; 13 to 24 are the harder ones.
+`seqframe/` is a Skill that teaches a coding agent to write SeqFrame queries: it reads `SKILL.md` first and the files in `references/` when it needs them. `evals/` holds 30 tasks that measure whether the Skill helps. 13 to 30 are the harder ones; 25 to 30 take their setting, not their data or rules, from [tutorials](../tutorials) 04, 09, 17, 19, 21 and 27.
 
 To use it, copy `skills/seqframe` to `~/.claude/skills/seqframe`, or to `.claude/skills/seqframe` in a project.
 
-The Skill states the behavior of the installed package, 0.3.0, not of the v0.5 contract. [Two evaluations](#results) found that the Skill saves an agent work; neither could show that it makes answers more often right.
+The Skill states the behavior of the installed package, 0.3.0, not of the v0.5 contract. [Three evaluations](#results) found that the Skill saves an agent work; none could show that it makes answers more often right.
 
 ## Keeping it right
 
@@ -45,11 +45,33 @@ The Skill and the tasks have one author and cover the same patterns. A good scor
 
 ## Results
 
-Both evaluations used Claude Haiku and three sessions per task with the Skill and three without. In both, the sessions with the Skill were told to read it, so neither tests whether its description makes an agent open it.
+All three evaluations used Claude Haiku and three sessions per task with the Skill and three without. In all of them, the sessions with the Skill were told to read it, so neither tests whether its description makes an agent open it.
+
+### One attempt, tasks 13 to 30
+
+2026-12-28, SeqFrame 0.3.0, with the present Skill. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
+
+| | With the Skill | Without |
+|---|---|---|
+| Script ran and was right, all 18 tasks | 51 of 54 | 45 of 54 |
+| Tasks 13 to 24, which had shown the gaps | 35 of 36 | 32 of 36 |
+| Tasks 25 to 30, new | 16 of 18 | 13 of 18 |
+| Script failed on a wrong use of SeqFrame | 2 | 9 |
+| Script computed wrong numbers | 1 | 0 |
+| Median tool calls per session | 8 | 16 |
+| Median time per session | 64 s | 84 s |
+| Median tokens per session | 54,000 | 99,000 |
+
+- 51 against 45 can still be chance (Fisher's exact test, p = 0.12). The saving in calls, time and tokens is not (p < 0.001 for each, permutation within tasks).
+- Before this evaluation the Skill gained four explanations: constant columns, name collisions in repeated joins, functions that refuse a window result, and the direction of `rename`. No session with the Skill failed on any of them. Three without it did: one on a constant column, two on a collision.
+- The three failures with the Skill: `concat_ws` imported from `seqframe` instead of `seqframe.expr`, `cast(int)` instead of `cast("int64")`, and a wrong number. That script, for task 13, counted a signal on the first day that has an average, which the task rules out. The Skill does not cover the first two yet.
+- The nine without it: three imports of `concat_ws`, two join collisions, a constant column, a `seqframe.read_parquet` that does not exist, `first()` without a declared order, and an expression around aggregates.
+- The reference solution of task 27 needs a constant column, so that task favors a Skill that explains one.
+- Both groups could see the request for this evaluation. It names the four gaps only as such, except `rename`, and lists the settings of the new tasks.
 
 ### One attempt, tasks 13 to 24
 
-2026-12-28, SeqFrame 0.3.0. The agent could read and edit files but run nothing, and its script was run once afterwards.
+2026-12-28, SeqFrame 0.3.0, with the Skill before the four explanations above were added. The agent could read and edit files but run nothing, and its script was run once afterwards.
 
 | | With the Skill | Without |
 |---|---|---|
@@ -62,8 +84,8 @@ Both evaluations used Claude Haiku and three sessions per task with the Skill an
 
 - 32 against 29 is within chance (Fisher's exact test, p = 0.51). The saving in calls, time and tokens is not (p < 0.001 for each, permutation within tasks).
 - The one result that did not match had every number right. It gave the month as 1 instead of 2026-01, which the task did not specify; the task text now does. No script computed a wrong number.
-- The four failures with the Skill: a constant column, `derive(k=lambda r: 1)`; a second join that brings in the key column again, which collides on `<key>_right`; a window result inside `coalesce()` in the same `derive`; and `rename(new="old")`, where the keyword form is `rename(old="new")`. The Skill mentions the first only under whole-table aggregation and explains none of the other three.
-- The six without it: two such join collisions, two expressions around aggregates that `agg` refuses, `.over()` on `max()`, and an import of `concat_ws`, which does not exist.
+- The four failures with the Skill: a constant column, `derive(k=lambda r: 1)`; a join after an `asof_join`, which had already left a `<key>_right` column; a window result inside `coalesce()` in the same `derive`; and `rename(new="old")`, where the keyword form is `rename(old="new")`. The Skill mentioned the first only under whole-table aggregation and explained none of the other three.
+- The six without it: two such join collisions, two expressions around aggregates that `agg` refuses, `.over()` on `max()`, and an import of `concat_ws` from `seqframe`, which does not export it.
 - Both groups could see the request that led to this evaluation, which names whole-table aggregation and one-column window order as gaps in the Skill. The Skill had been corrected on both before these sessions.
 - 36 earlier sessions were discarded, because their agents had more tools than intended. In a trial without the Skill in which agents could run their scripts, 12 of 12 ended right, 4 of them on the first script.
 
