@@ -54,6 +54,9 @@ Check every query against this list before you report a result.
 | `-r.x`, `r.x ** 2`, `math.log(r.x)` | `0 - r.x`, `power(r.x, 2)`, `log(r.x)` from `seqframe` |
 | `(r.a * r.b).shift(1)`, `(g.a * g.b).sum()` | derive the product as a column first |
 | a window inside `filter`, or a new column used in the same `derive` | derive it, then filter or derive again |
+| `lambda r: 1`, `lit(1)` | `lambda r: LiteralExpr(1)`, with `from seqframe.expr import LiteralExpr`; v0.5 replaces it with `lit` |
+| `rename(new="old")` | `rename(old="new")` or `rename({"old": "new"})`: the current name comes first |
+| a window inside `coalesce`, `log`, `power`, `sqrt` or `is_in` | derive the window first, then apply the function in the next `derive`. For a default, `r.x.shift(1, partition_by="g").fill_null(0)` works in one step |
 | `r.x.mean().over(...)` | `group_by(...).agg(...)`, then `join` back; only windows and rankings take `.over` |
 | `group_by(["a", "b"])` | one key only: for string columns derive `k=lambda r: r.a.fill_null("<null>").str.concat("\|", r.b.fill_null("<null>"))` and carry `a` and `b` with `g.a.min()` and `g.b.min()`. Use this only if neither column contains the separator `\|` or equals the NULL marker `"<null>"`, or different groups merge |
 | `r.x.n_unique()`, `g.x.n_unique()` | `t.distinct("x").count()`; per group `t.distinct("g", "x").group_by("g").agg(n=lambda g: g.x.count())`. `distinct` keeps NULL as a value, and `g.x.count()` skips it |
@@ -95,7 +98,7 @@ print(stats.to_dicts())
 [{'symbol': 'A', 'n': 4, 'avg': 9.75}, {'symbol': 'B', 'n': 3, 'avg': 49.666666666666664}]
 ```
 
-To summarize the whole table, call `agg` on the table itself. It takes the same keyword lambdas and returns one row, also when no row is left. Do not group by a constant: `derive(k=lambda r: 1)` is refused.
+To summarize the whole table, call `agg` on the table itself. It takes the same keyword lambdas and returns one row, also when no row is left.
 
 ```python
 print(prices.agg(n=lambda g: g.count(), high=lambda g: g.close.max(), above_20=lambda g: count_if(g.close > 20)).to_dicts())
@@ -103,6 +106,26 @@ print(prices.agg(n=lambda g: g.count(), high=lambda g: g.close.max(), above_20=l
 
 ```text
 [{'n': 7, 'high': 55.0, 'above_20': 3}]
+```
+
+**Joins.** The key named in `on` appears once in the result. Any other column that both tables have arrives a second time as `<name>_right`, and `asof_join` keeps the right table's `by` and `on` columns that way too. A later join that would create the same name again raises "Join suffix collision". So take only the columns you need from the right table, rename those that clash, and drop the `_right` copies before the next join. `how` is `inner`, `left`, `right` or `full`.
+
+```python
+trades = SeqFrame.from_dict({"id": [1, 2], "symbol": ["A", "B"], "day": [3, 2]})
+names = SeqFrame.from_dict({"symbol": ["A", "B"], "name": ["Alpha", "Beta"], "day": [0, 0]})
+priced = trades.sort("day").asof_join(prices.sort("day"), on="day", by="symbol", strategy="backward")
+print(priced.columns)
+full = (
+    priced.drop("symbol_right", "day_right")
+    .join(names.select("symbol", "name"), on="symbol", how="left")
+    .sort("id")
+)
+print(full.to_dicts())
+```
+
+```text
+['id', 'symbol', 'day', 'symbol_right', 'day_right', 'close']
+[{'id': 1, 'symbol': 'A', 'day': 3, 'close': 8.0, 'name': 'Alpha'}, {'id': 2, 'symbol': 'B', 'day': 2, 'close': 55.0, 'name': 'Beta'}]
 ```
 
 **Runs.** Number the runs with a flag and a running sum, then aggregate each one.

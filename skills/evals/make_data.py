@@ -139,6 +139,7 @@ def make(root):
         "temp": pa.array(temp, mask=rng.random(n) < .06)}, rng)
 
     make_harder(root)
+    make_from_tutorials(root)
 
 
 def make_harder(root):
@@ -331,6 +332,100 @@ def make_harder(root):
         rows["n"].append(n)
         n += 1
     write(root, "requests", rows, rng)
+
+
+def make_from_tutorials(root):
+    """Data of the tasks that take their setting from a tutorial (25 to 30)."""
+    rng = np.random.default_rng(20261229)
+    pick = lambda values: values[int(rng.integers(len(values)))]
+
+    # trades: several in one second, some exactly at the end of a session, some outside the hours
+    rows = {"symbol": [], "ts": [], "seq": [], "price": [], "qty": []}
+    seq = 0
+    for i in range(6):
+        price = 40.0 + 10 * i
+        for day in range(5):
+            start = dt.datetime(2026, 9, 7) + dt.timedelta(day)
+            seconds = [int(s) for s in rng.integers(9 * 3600, 15 * 3600 + 900, 420)]
+            seconds += [int(s) for s in rng.choice(seconds, 80)]
+            seconds += [h * 3600 + m * 60 for h, m in [(9, 30), (11, 30), (11, 30), (13, 0), (15, 0), (15, 0)]]
+            for second in sorted(seconds):
+                price = round(max(5.0, price * (1 + float(rng.normal(0, .002)))), 2)
+                seq += 1
+                rows["symbol"].append(f"T{i}")
+                rows["ts"].append(start + dt.timedelta(seconds=second))
+                rows["seq"].append(seq)
+                rows["price"].append(price)
+                rows["qty"].append(int(rng.integers(1, 90)))
+    write(root, "trades", rows, rng)
+
+    # purchases: few per customer, so that frequency and recency tie often; some are cancelled
+    rows = {"purchase": [], "customer": [], "date": [], "status": [], "amount": []}
+    for c in range(300):
+        last = int(rng.integers(0, 60)) if rng.random() < .5 else int(rng.integers(0, 270))
+        for _ in range(pick([1, 1, 1, 2, 2, 3, 4, 7])):
+            rows["purchase"].append(len(rows["purchase"]))
+            rows["customer"].append(c)
+            rows["date"].append(dt.date(2026, 9, 30) - dt.timedelta(last))
+            rows["status"].append("cancelled" if rng.random() < .15 else "paid")
+            rows["amount"].append(pick([10, 20, 20, 50, 80, 120, 300]))
+            last += int(rng.integers(0, 40))
+    write(root, "purchases", rows, rng)
+
+    # scores: players join late and miss weeks; points in steps of 5, so totals tie
+    rows = {"player": [], "week": [], "points": []}
+    for p in range(24):
+        for week in range(pick([1, 1, 1, 2, 4, 7]), 21):
+            if rows["player"][-1:] == [f"P{p:02d}"] and rng.random() < .3:
+                continue
+            rows["player"].append(f"P{p:02d}")
+            rows["week"].append(week)
+            rows["points"].append(5 * int(rng.integers(0, 8)))
+    write(root, "scores", rows, rng)
+
+    # parcels and freight: small integers, so that remainders tie; some shipments weigh nothing
+    parcels = {"shipment": [], "line": [], "product": [], "weight": []}
+    freight = {"shipment": [], "cents": []}
+    for s in range(400):
+        empty = rng.random() < .06
+        for line in range(1, int(rng.integers(1, 8)) + 1):
+            parcels["shipment"].append(s)
+            parcels["line"].append(line)
+            parcels["product"].append(pick(["chair", "desk", "lamp", "rug", "shelf", "sofa"]))
+            parcels["weight"].append(0 if empty else pick([0, 1, 1, 2, 2, 3, 5, 8]))
+        freight["shipment"].append(s)
+        freight["cents"].append(int(rng.integers(100, 3000)))
+    write(root, "parcels", parcels, rng)
+    write(root, "freight", freight, rng)
+
+    # receipt lines: a product can have several lines, and a line with a negative qty takes some back
+    rows = {"receipt": [], "product": [], "qty": []}
+    products = ["apples", "bread", "butter", "coffee", "eggs", "honey", "jam", "milk", "pasta", "rice", "tea", "wine"]
+    for receipt in range(600):
+        basket = [p for i, p in enumerate(products) if rng.random() < .1 + .03 * i]
+        if "bread" in basket and rng.random() < .7:
+            basket += ["butter"] * ("butter" not in basket)
+        for product in basket:
+            quantity = int(rng.integers(1, 4))
+            parts = [quantity] + pick([[], [], [], [1], [-quantity], [-quantity, 1], [-1]])
+            for part in parts:
+                rows["receipt"].append(receipt)
+                rows["product"].append(product)
+                rows["qty"].append(part)
+    write(root, "receipt_lines", rows, rng)
+
+    # probes: irregular readings; outages from one slot to many
+    rows = {"probe": [], "sec": [], "temp": []}
+    for p in range(8):
+        slot, temp = int(rng.integers(0, 12)), 15.0 + p
+        while slot < 700:
+            temp += float(rng.normal(0, .8))
+            for _ in range(pick([1, 1, 2, 3, 6])):
+                rows["probe"].append(f"B{p}")
+                rows["sec"].append(600 * slot + pick([0, 599, int(rng.integers(0, 600))]))
+                rows["temp"].append(round(temp + float(rng.normal(0, .5)), 1))
+            slot += pick([1, 1, 1, 1, 1, 1, 2, 3, 4, 5, 9]) if rng.random() < .5 else 1
+    write(root, "probes", rows, rng)
 
 
 if __name__ == "__main__":

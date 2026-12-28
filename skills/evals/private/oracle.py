@@ -453,9 +453,144 @@ def rate_limit(root):
     return answer(), {"no-limit": answer(limit=10**9), "rejected-pay": answer(rejected_pay=True)}
 
 
+def session_bars(root):
+    def answer(last_trades=True, step=1):
+        bars = {}
+        for t in sorted(load(root, "trades", "seq"), key=lambda r: (r["ts"], step * r["seq"])):
+            second = t["ts"].hour * 3600 + t["ts"].minute * 60 + t["ts"].second
+            for opens, closes in ((570, 690), (780, 900)):
+                if last_trades and second == closes * 60:
+                    start = closes - 15
+                elif opens * 60 <= second < closes * 60:
+                    start = second // 900 * 15
+                else:
+                    continue
+                bars.setdefault((t["symbol"], str(t["ts"].date()), start), []).append(t)
+        return [{"symbol": symbol, "day": day, "start": start, "open": b[0]["price"], "close": b[-1]["price"],
+                 "high": max(t["price"] for t in b), "low": min(t["price"] for t in b),
+                 "volume": sum(t["qty"] for t in b)} for (symbol, day, start), b in bars.items()]
+    return answer(), {"end-dropped": answer(last_trades=False), "ties-reversed": answer(step=-1)}
+
+
+def customer_segments(root):
+    def answer(ignore=("cancelled",), split=False):
+        rows = [r for r in load(root, "purchases", "customer", "date") if r["status"] not in ignore]
+        measures = [(r[-1]["date"].toordinal(), len(r), sum(x["amount"] for x in r))
+                    for r in groups(rows, "customer").values()]
+        n = len(measures)
+
+        def scores(k):
+            if split:
+                order = sorted(range(n), key=lambda i: (measures[i][k], i))
+                return {i: place * 4 // n + 1 for place, i in enumerate(order)}
+            return {i: sum(other[k] < mine[k] for other in measures) * 4 // n + 1 for i, mine in enumerate(measures)}
+        recency, frequency, amount = map(scores, range(3))
+        found = {}
+        for i, mine in enumerate(measures):
+            r, f, m = recency[i], frequency[i], amount[i]
+            name = ("champion" if min(r, f, m) >= 3 else "new" if r >= 3 and f == 1
+                    else "at risk" if r <= 2 and m >= 3 else "other")
+            total = found.setdefault(name, {"segment": name, "customers": 0, "revenue": 0})
+            total["customers"] += 1
+            total["revenue"] += mine[2]
+        return list(found.values())
+    return answer(), {"ties-split": answer(split=True), "cancelled-counted": answer(ignore=())}
+
+
+def league_climbs(root):
+    def answer(stay=True, dense=False):
+        weeks = groups(load(root, "scores", "week", "player"), "week")
+        totals, ranks = {}, collections.defaultdict(dict)
+        for week in range(1, 21):
+            for row in weeks[week]:
+                totals[row["player"]] = totals.get(row["player"], 0) + row["points"]
+            present = totals if stay else {r["player"]: totals[r["player"]] for r in weeks[week]}
+            for player, points in present.items():
+                better = [p for p in present.values() if p > points]
+                ranks[player][week] = len(set(better) if dense else better) + 1
+        out = []
+        for player, by_week in ranks.items():
+            places = list(by_week.values())
+            climbs = [a - b for a, b in zip(places, places[1:]) if b < a]
+            out.append({"player": player, "final_rank": places[-1], "best_rank": min(places),
+                        "climbs": len(climbs), "biggest_climb": max(climbs, default=0)})
+        return out
+    return answer(), {"absent-left-out": answer(stay=False), "ranks-not-skipped": answer(dense=True)}
+
+
+def freight_shares(root):
+    def answer(rounded=False, weightless=True):
+        charge = {r["shipment"]: r["cents"] for r in load(root, "freight", "shipment")}
+        out = {}
+        for shipment, lines in groups(load(root, "parcels", "shipment", "line"), "shipment").items():
+            weights = [r["weight"] for r in lines]
+            if not sum(weights):
+                if not weightless:
+                    continue
+                weights = [1] * len(lines)
+            whole, cents = sum(weights), charge[shipment]
+            shares = [cents * w // whole for w in weights]
+            cut = [cents * w % whole for w in weights]
+            for i in sorted(range(len(lines)), key=lambda i: (-cut[i], i))[:cents - sum(shares)]:
+                shares[i] += 1
+            if rounded:
+                shares = [(2 * cents * w + whole) // (2 * whole) for w in weights]
+            for row, share in zip(lines, shares):
+                total = out.setdefault(row["product"], {"product": row["product"], "lines": 0, "cents": 0})
+                total["lines"] += 1
+                total["cents"] += share
+        return list(out.values())
+    return answer(), {"each-rounded": answer(rounded=True), "weightless-dropped": answer(weightless=False)}
+
+
+def basket_lift(root):
+    def answer(returns=True, by_line=False):
+        baskets = []
+        for rows in groups(load(root, "receipt_lines", "receipt", "product"), "receipt").values():
+            total, lines = collections.Counter(), collections.Counter()
+            for r in rows:
+                total[r["product"]] += r["qty"]
+                lines[r["product"]] += 1
+            bought = {p: lines[p] for p in total if total[p] > 0 or not returns}
+            if bought:
+                baskets.append(bought)
+        products = sorted({p for b in baskets for p in b})
+        alone = {p: sum(b.get(p, 0) if by_line else p in b for b in baskets) for p in products}
+        out = []
+        for a in products:
+            for b in products:
+                both = sum(x[a] * x[b] if by_line else 1 for x in baskets if a in x and b in x)
+                if a < b and both >= 25:
+                    out.append({"a": a, "b": b, "both": both, "lift": both * len(baskets) / (alone[a] * alone[b])})
+        return out
+    return answer(), {"returns-ignored": answer(returns=False), "lines-counted": answer(by_line=True)}
+
+
+def probe_slots(root):
+    def answer(limit=3, weighted=False):
+        out = []
+        for probe, rows in groups(load(root, "probes", "probe", "sec"), "probe").items():
+            slots = collections.defaultdict(list)
+            for r in rows:
+                slots[r["sec"] // 600].append(r["temp"])
+            mean = {s: sum(v) / len(v) for s, v in slots.items()}
+            values = [t for v in slots.values() for t in v] if weighted else list(mean.values())
+            filled, longest, order = [], 0, sorted(mean)
+            for a, b in zip(order, order[1:]):
+                longest = max(longest, b - a - 1)
+                if b - a - 1 <= limit:
+                    filled += [mean[a] + (mean[b] - mean[a]) * (s - a) / (b - a) for s in range(a + 1, b)]
+            values += filled
+            out.append({"probe": probe, "measured": len(mean), "filled": len(filled),
+                        "avg_temp": sum(values) / len(values), "longest_gap": longest})
+        return out
+    return answer(), {"readings-weighted": answer(weighted=True), "all-gaps-filled": answer(limit=10**9)}
+
+
 TASKS = [top_days, moving_average, rebound, sessions, funnel, fill_cost, drawdown, room_use, alarms,
          monthly_growth, lowest_balance, hot_runs, crossover_trades, heater_minutes, peak_lines, trailing_spend,
-         split_drawdown, news_excess, first_release, support_clock, retention, fifo_cost, paid_streak, rate_limit]
+         split_drawdown, news_excess, first_release, support_clock, retention, fifo_cost, paid_streak, rate_limit,
+         session_bars, customer_segments, league_climbs, freight_shares, basket_lift, probe_slots]
 
 if __name__ == "__main__":
     data, out = map(pathlib.Path, sys.argv[1:3])
