@@ -22,7 +22,7 @@ These raise `SortRequiredError` without a declared order: `shift`, `diff`, `roll
 Losing a later key raises no error. After `sort("symbol", "date")`, dropping `date` leaves `[('symbol', False)]`, so `shift(1, partition_by="symbol")` still runs, but the rows within a symbol have no defined order. Compute windows before you drop or overwrite a sort key.
 
 ```python
-from seqframe import SeqFrame
+from seqframe import SeqFrame, row_number
 
 t = SeqFrame.from_dict({"g": ["a", "a", "b"], "i": [1, 2, 1], "x": [5, 7, 9]}).sort("g", "i")
 print(t.derive(y=lambda r: r.x + 1).filter(lambda r: r.x > 5).sort_keys)
@@ -66,3 +66,21 @@ If the data has no such column, say in the result that the order of tied rows is
 ## A window with its own order
 
 `.over(partition_by=..., order_by=...)` gives one window its own order without sorting the table. It works for `row_number`, `rank`, `dense_rank`, `ntile`, `shift`, `rolling`, `diff` and `cum_*`, not for `mean`, `sum` and other aggregates.
+
+`partition_by` and `order_by` each take one column or expression, not a list. To order a window by several columns, sort the table by the group and then by those columns, and leave `order_by` out. `sort` takes a direction per column:
+
+```python
+scores = SeqFrame.from_dict({
+    "team": ["x", "x", "x", "y"], "points": [7, 9, 9, 4], "day": [1, 3, 2, 1],
+})
+best = (
+    scores.sort("team", "points", "day", desc=[False, True, False])
+    .derive(rn=lambda r: row_number().over(partition_by="team"))
+    .filter(lambda r: r.rn == 1)
+)
+print(best.select("team", "points", "day").to_dicts())
+```
+
+```text
+[{'team': 'x', 'points': 9, 'day': 2}, {'team': 'y', 'points': 4, 'day': 1}]
+```

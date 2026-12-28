@@ -51,12 +51,13 @@ def problem(task, got, want):
         return f"missing columns {missing}"
     if len(got) != len(want):
         return f"{len(got)} rows, expected {len(want)}"
-    order = lambda row: [str(row[c])[:10] if c in ("day", "bottom") else str(row[c]) for c in task["key"]]
+    dates = task.get("dates", [])  # a date may be written with a time part
+    order = lambda row: [str(row[c])[:10] if c in dates else str(row[c]) for c in task["key"]]
     for mine, right in zip(sorted(got, key=order), sorted(want, key=order)):
         for column in task["columns"]:
             a, b = mine[column], right[column]
-            if column in ("day", "bottom"):  # a date may be written with a time part
-                a, b = str(a)[:10], str(b)[:10]
+            if column in dates:
+                a, b = (v[:10] if isinstance(v, str) else v for v in (a, b))
             if not same(a, b):
                 return f"{column} = {a}, expected {b}, at {order(right)}"
     return None

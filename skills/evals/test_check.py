@@ -73,3 +73,24 @@ def test_only_tied_days_can_be_cut(tmp_path, indices, cut_ties):
     )[task]
     assert row["status"] == "wrong"
     assert row["detail"].startswith("exactly-three:") == cut_ties
+
+
+@pytest.mark.parametrize(
+    ("recovered", "status"),
+    [
+        (["2026-03-02", None], "pass"),
+        (["2026-03-02T00:00:00", None], "pass"),
+        (["2026-03-02", "None"], "wrong"),
+        ([None, None], "wrong"),
+    ],
+)
+def test_dates_may_have_a_time_part_but_null_stays_null(tmp_path, recovered, status):
+    task = "17-split-drawdown"
+    row = {"max_drawdown": -0.5, "peak_day": "2026-01-02", "low_day": "2026-02-02"}
+    want = [
+        {"symbol": "A", **row, "recovered": "2026-03-02"},
+        {"symbol": "B", **row, "recovered": None},
+    ]
+    got = [{**right, "recovered": day} for right, day in zip(want, recovered)]
+    graded = report(tmp_path, {task: {"right": want, "wrong": {}}}, {task: json.dumps(got)})
+    assert graded[task]["status"] == status
