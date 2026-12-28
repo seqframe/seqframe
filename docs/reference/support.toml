@@ -11,8 +11,10 @@ intro = """
 **Which environments SeqFrame runs in, and the evidence for each.** A cell says
 what has been run there, not what should work: an abi3 wheel tag, a
 classifier or the possibility of a source build is no support promise. The
-package is at version 0.3.0, the Public Preview. The Release-candidate
-record below is still pending, so no cell is RC-verified. The
+package is at version 0.3.0, the Public Preview. Its nine wheel
+cells are RC-verified: the Release-candidate record below names the files, the
+run and the results. This page was updated after the candidate's commit, so the
+copy at the `v0.3.0` tag still calls that record pending. The
 [installed-API reference](api.md) and the [known limitations](limitations.md)
 go with this page.
 """
@@ -88,63 +90,63 @@ publication" steps do, which builds a version-specific debug extension.
 platform = "linux-x86_64"
 python = "3.13"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "linux-x86_64"
 python = "3.14"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "linux-x86_64"
 python = "3.15"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "linux-aarch64"
 python = "3.13"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "linux-aarch64"
 python = "3.14"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "linux-aarch64"
 python = "3.15"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "macos-arm64"
 python = "3.13"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "macos-arm64"
 python = "3.14"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
 platform = "macos-arm64"
 python = "3.15"
 method = "wheel"
-status = "ci-pre-rc"
+status = "rc-verified"
 evidence = ["E1"]
 
 [[cell]]
@@ -238,16 +240,13 @@ text = "The writers' atomic replacement needs a local POSIX filesystem; see [fil
 
 [[evidence]]
 id = "E1"
-title = "E1: release workflow run 48252051265 at a0dcce4"
+title = "E1: release workflow run 52065663054 at 0d6b493, the 0.3.0 candidate"
 text = """
-[Run 48252051265](https://github.com/seqframe/seqframe/actions/runs/48252051265)
-of `release.yml` built the abi3 wheels at `a0dcce4`, installed each into a
+[Run 52065663054](https://github.com/seqframe/seqframe/actions/runs/52065663054)
+of `release.yml` built the abi3 wheels at `0d6b493`, installed each into a
 clean virtual environment on its own platform, and ran the README Quickstart
-and the suite on CPython 3.13, 3.14 and 3.15; all 12 jobs succeeded and
-nothing was published. It predates `main`'s current head and the removal of
-the Intel macOS wheel (#481), so it is evidence for these cells but not for
-the release candidate. #328 records the tests deselected in it (the GIL
-heartbeat tests, followed up in #460).
+and the suite on CPython 3.13, 3.14 and 3.15. All nine cells passed and nothing
+was published. The Release-candidate record has the hashes and the counts.
 """
 
 [[evidence]]
@@ -279,10 +278,38 @@ wheel's hash, the WSL, OS and Python versions, the commands and the results in
 
 [rc]
 text = """
-**Pending.** No release candidate has been built. When one is, this section
-records its commit, package version, the wheel file names with their SHA-256
-hashes, the release-workflow run with each cell's result and every skipped
-test, and the independent reread recorded in #333. A cell becomes
-RC-verified only then, and the test refuses an RC-verified cell before this
-record lists the wheel hashes.
+**0.3.0, built from `0d6b493bcdad0be8f235480887fbe2f6964999cc`** by
+[run 52065663054](https://github.com/seqframe/seqframe/actions/runs/52065663054),
+attempt 2, on 2026-12-27. Attempt 1 built every file. Attempt 2 ran only the
+macOS job for Python 3.14, which had been cancelled before it started because
+no runner was free.
+
+| File | SHA-256 |
+|---|---|
+| `seqframe-0.3.0.tar.gz` | `332a2050b8312d30c4196d4481bf0d7e36b68d3bc414f1d5f547fc5e69946db2` |
+| `seqframe-0.3.0-cp313-abi3-manylinux_2_28_x86_64.whl` | `ef74eaa126ebce9a8553d3397711919852acbcaa771b96c02d65a8fa53d7fcb0` |
+| `seqframe-0.3.0-cp313-abi3-manylinux_2_28_aarch64.whl` | `d0a2c16c6bf049f9cb1996c443651d9f71e6b915a3d3f1296d4a8b002d94aa83` |
+| `seqframe-0.3.0-cp313-abi3-macosx_12_0_arm64.whl` | `24461c6c3d2d6b98fa8c21871c32bb70ce8d93ad25c0a3a8ea8947853c70cc3b` |
+
+Pushing the `v0.3.0` tag builds the files again, so the published hashes can
+differ from these. They are compared before the upload to PyPI is approved.
+
+The three Python versions of a platform gave the same counts:
+
+| Platform | Passed | Skipped | Expected failures | Failed |
+|---|---|---|---|---|
+| Linux x86_64 | 30,129 | 79 | 291 | 0 |
+| Linux aarch64 | 30,129 | 79 | 291 | 0 |
+| macOS arm64 | 30,122 | 86 | 291 | 0 |
+
+The expected failures are the lost tie orders listed under
+[known limitations](limitations.md#order-of-rows-tied-on-every-sort-key). The
+[candidate record](https://github.com/seqframe/seqframe/issues/333#issuecomment-8114588093)
+in #333 groups the skips by reason. Each cell also leaves out the 18 tests of
+the memory harness, which CI runs on a source build.
+
+The tutorials passed on the Linux x86_64 wheel with Python 3.13, in both
+languages, outside the workflow. No independent reread of the documentation was
+made: the owner [waived it](https://github.com/seqframe/seqframe/issues/333#issuecomment-8115672300)
+for 0.3.0.
 """

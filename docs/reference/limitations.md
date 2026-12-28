@@ -12,7 +12,7 @@ Each active entry states what it affects, when it applies, what happens, the wor
 
 Listing an entry here waives nothing. A silent wrong result, a lost promised order, data loss or a crash in an advertised workflow is a release blocker under #321 (G1) until it is fixed or the owner removes that workflow from the release's scope; this page records such cases, it does not accept them. Where the owner has decided, the entry's class links the decision: [#572](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901) accepted a narrower tie-order guarantee for 0.3.0 and had #585, #587 and #588 documented here, with their fixes left to those issues.
 
-The "audit wheel" below is the one #563 re-audited this page with: a release-profile abi3 wheel built from the sdist at `28dc317` and installed on Linux x86-64. It is not the release candidate, so each entry is checked again on the candidate's own wheels. That check is pending.
+Each entry was checked again for 0.3.0. The "candidate wheel" below is the 0.3.0 candidate's Linux x86-64 wheel, built from `0d6b493` and identified by its hash in the [release-candidate record](support.md#release-candidate-record). One-off runs used it on Python 3.13 with pyarrow 27.0.0, on eight CPUs. Every cell of that record also ran the test modules named under Evidence on the candidate's wheel, and none of their tests failed. Some were skipped there, because they need another platform or something the runner lacks; the [candidate record](https://github.com/seqframe/seqframe/issues/333#issuecomment-8114588093) groups the skips by reason, and an entry says so where a skip leaves one of its points unchecked. This page was updated after `0d6b493`, so the copy at the `v0.3.0` tag lacks these results and the entry on [Ctrl-C](#ctrl-c-does-not-stop-a-running-query).
 
 Code blocks followed by an **Expected output** block run in `test_api_reference.py` and must print exactly that output.
 
@@ -27,7 +27,7 @@ Code blocks followed by an **Expected output** block run in `test_api_reference.
 - **Class:** accepted (owner decision OD-L15, [#327](https://github.com/seqframe/seqframe/issues/327#issuecomment-6335011658)). v0.5 refuses computed sort keys (contract §9.4).
 - **Owner:** #327; tracking a computed key's order is deferred past 0.3.0.
 - **Evidence:** the `sort()` docstring and the CHANGELOG entry of PR #337; the audit reproduced the reordering on `main` (PR #337, comment 6334987505); the example below.
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel: the example below, the same APIs after `assume_sorted` with a computed key, and the reordering, which a computed `derive` showed at 16 partitions on 200,000 rows.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the example below, and the reordering, which a computed `derive` showed on 200,000 rows at 2 and 16 partitions with batch size 64, from memory and from Parquet. At the default batch size the rows stayed in order in every run.
 
 ```python
 from seqframe import SeqFrame, SortRequiredError
@@ -65,7 +65,7 @@ print([row["prev"] for row in keyed.derive(prev=lambda r: r.v.shift(1)).to_dicts
 - **Class:** deliberate: a table without a declared order promises no row order.
 - **Owner:** #325 (its second criterion, stating this here, stays with #327).
 - **Evidence:** `test_undeclared_order.py` reads each source with and without a declared order at 1, 2 and 16 partitions on eight CPUs. It asserts the first rows where the order is declared, and where it is not only that the rows belong to the table and pass the filter; run with `-s`, it prints which rows came back. The cases above come from 20 repeats of each read, with directories on tmpfs and ZFS whose files were created in three orders. `test_declared_order.py` (`test_a_limit_reads_the_first_rows_of_declared_parquet`) tests declared Parquet further. An earlier measurement, on PR #343 ([#327 comment](https://github.com/seqframe/seqframe/issues/327#issuecomment-6374344014)), covered Parquet only.
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel; no read of a declared order returned other rows than the first.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel, by `test_undeclared_order.py`; no read of a declared order returned other rows than the first. A `filter` or `derive` after `tail(4000)` of 5,000 undeclared rows, at batch sizes 7 and 64, returned them in another order at 2 and 16 partitions.
 
 ### assume_sorted is trusted
 
@@ -76,7 +76,7 @@ print([row["prev"] for row in keyed.derive(prev=lambda r: r.v.shift(1)).to_dicts
 - **Class:** trusted precondition. v0.5 adds validation and `OrderViolationError` (contract §9.5), not implemented here.
 - **Owner:** #527 (v0.5 implementation).
 - **Evidence:** the `assume_sorted()` docstring ("Incorrect metadata will produce wrong results"); with `x = [3, 1, 2]`, `assume_sorted("x")` raised nothing, `shift(1)` read the rows as they lay and `is_sorted_by("x")` was true, from Parquet, CSV and memory alike.
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the same three results from Parquet, CSV and memory.
 
 ### Order of rows tied on every sort key
 
@@ -93,10 +93,10 @@ print([row["prev"] for row in keyed.derive(prev=lambda r: r.v.shift(1)).to_dicts
 
   In every case measured the rows still come back in the declared order, each once. A window taken before the step that reorders keeps the oracle's values row by row, as does `rank().over(order_by=...)`. A window that reads the reordered ties gives the values of key order with each run of ties in some order: the "unspecified ties" of contract §9.1, which allows them only where the input order is undefined.
 - **Workaround:** add a tie-breaking key, such as a row index column, to the sort and to a window's `order_by`.
-- **Class:** accepted (owner decision, [#572](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901)): 0.3.0 guarantees the tie order where the first paragraph above says it holds, and the declared order everywhere. Elsewhere the order of tied rows is unspecified in this package. That is narrower than what the CHANGELOG entry of #273 first promised, and than the v0.5 contract (§9.1, §9.4), under which ties keep a defined input order. A `filter` or computed `derive` after `head` or `slice` is not part of what was accepted: it is a [defect of its own](#order-of-tied-rows-in-a-filter-or-derive-after-head-or-slice) (#585).
+- **Class:** accepted (owner decision, [#572](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901)): 0.3.0 guarantees the tie order where the first paragraph above says it holds, and the declared order everywhere. Elsewhere the order of tied rows is unspecified in this package. That is narrower than what the CHANGELOG entry of #273 first promised, and than the v0.5 contract (§9.1, §9.4), under which ties keep a defined input order. A `filter` or computed `derive` after `head` or `slice` is not part of what was accepted: it is a [defect of its own](#order-of-tied-rows-in-a-filter-or-derive-after-head-or-slice) (#585). The `slice(k)` case was [accepted separately](https://github.com/seqframe/seqframe/issues/585#issuecomment-8016842611), and #585 owns its fix.
 - **Owner:** #572 (the decision); #562 found the cases.
 - **Evidence:** `test_sort_tie_order.py`: an oracle independent of the implementation (stable order by an explicit position comparison, window values computed from it) over 1, 2 and 16 partitions, batch sizes 7 and 8192, one batch, several batches and several Parquet files, and three orders (ascending, descending with NULL first, two keys of mixed direction with NULL). What holds is asserted. Of the cases above, the module exercises only those of windows: one with `partition_by` or its own `order_by`, one after a computed `derive`, a `filter` or computed `derive` after one, and rows tied on a window's own `order_by`. Each of these is an `xfail` that expects only the lost tie order (`raises=TieOrderLost`), and the same test first asserts the weaker guarantee at every layout it runs: the oracle's rows, each once, in the declared order; the oracle's values row by row for a window taken before the step that reorders (`shift` before a `filter`, `cum_sum` before a computed `derive`, `shift` beside a `rank`) and for `rank`; and for a window that reads reordered ties, values that one order of the rows it read gives, key order with each run of ties in some order, reconstructed per partition from the `shift`'s predecessors and from the cumulative sums, also where a later `filter` dropped some of those rows; for `row_number().over(order_by="v")` on a table sorted by a unique column, every row once in table order, numbered 1 to N in ascending `v`. Tests on results built by hand show these checks refuse a predecessor from another partition, numbers out of the window's order and NULL or impossible window values. Every expected failure of the module is one marker, and a test that reads the module's code refuses any other `xfail` or `skip`. The other five cases, `slice(k)` without a length, a `filter` after `collect()`, `semi_join`, `anti_join` and `assume_sorted`, are not in this module, neither as an `xfail` nor in its checks of the weaker guarantee: they come from one-off runs on 240 to 200,000 rows, in each of which a tie-breaking key kept the order. The probe on `e5ca1f0` that this entry cited before, which found the order held, did not record its pipelines; each step this module takes alone straight after the sort, other than a window with `partition_by` or its own `order_by`, holds here too.
-- **Checked:** `763eeaa`, 2026-12-18, and again at `28dc317`, 2026-12-20, on the audit wheel: the module gave its 291 expected failures and no other. The same at `4bbd7f2`, 2026-12-23, on a debug build, with the one-off runs. The launch demos and the Quickstart sort by keys that are unique in their data, so no tie arises there.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the module gave its 291 expected failures and no other, in all nine cells. One-off runs lost the tie order again for `slice(k)` without a length, for a `filter` after `collect()` and after `assume_sorted` on several partitions, and for `semi_join` and `anti_join` at 1, 2 and 16; none lost the declared order. The launch demos and the Quickstart sort by keys that are unique in their data, so no tie arises there.
 
 ### Order of tied rows in a filter or derive after head or slice
 
@@ -107,7 +107,7 @@ print([row["prev"] for row in keyed.derive(prev=lambda r: r.v.shift(1)).to_dicts
 - **Class:** defect: the [tie-order guarantee](#order-of-rows-tied-on-every-sort-key) holds through `filter` and computed `derive` steps, and a `head` or `slice` before them should not end it. Documented for 0.3.0 by the [#572 decision](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901).
 - **Owner:** [#585](https://github.com/seqframe/seqframe/issues/585).
 - **Evidence:** one-off runs against Python's stable sort at 1, 2 and 16 partitions: 240 rows at batch size 7, from memory and from Parquet, and 20,000 and 200,000 rows from memory at the default batch size. Ties were lost only on several partitions, and never with the tie-breaking key. No test in the suite covers it.
-- **Checked:** `4bbd7f2`, 2026-12-23, on a debug build.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: both examples above, and the runs listed under Evidence. Ties were lost only on 2 and 16 partitions, never with the tie-breaking key, and every run returned the right rows in the declared order.
 
 ### A sort can hide an error its input must raise
 
@@ -118,7 +118,7 @@ print([row["prev"] for row in keyed.derive(prev=lambda r: r.v.shift(1)).to_dicts
 - **Class:** defect, documented for 0.3.0 by the [#572 decision](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901).
 - **Owner:** [#587](https://github.com/seqframe/seqframe/issues/587).
 - **Evidence:** the example below; one-off runs of each case at 1, 2 and 16 partitions, compared with the same query without the sort and with a `tail` in its place. `test_rewrite_guards.py` tests the errors that are kept.
-- **Checked:** `4bbd7f2`, 2026-12-23, on a debug build.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the example below and each case above, at 1, 2 and 16 partitions, on 2, 3 and 20,000 rows, from memory and from Parquet.
 
 ```python
 from seqframe import SeqFrame
@@ -141,14 +141,14 @@ except ValueError:
 
 ### head(0) after filters raises or not by partition count
 
-- **Affects:** `head(0)` after two filters. `head(0)` after a `distinct`, or after a `group_by(...).agg(...)`, behaves the same.
+- **Affects:** `head(0)` after two filters. `head(0)` after a `distinct()` without keys, or after a `group_by(...).agg(...)`, behaves the same; a `distinct` with keys runs at the call and raises there.
 - **Precondition:** a predicate or key that fails on some row, such as a cast of a string that is not a number.
 - **Behavior:** the same query raises on one partition and returns no rows on several, so it can fail on a machine with one CPU and pass on another. Over `x = [1, 2]` and `s = ["1", "bad"]`, `filter(lambda r: r.x > 0).filter(lambda r: r.s.cast("int32") > 0).head(0)` raises `ValueError` at 1 partition and returns no rows at 2 and 16. The order of the two filters does not matter. After a single filter it depends on the source too: 3 rows from memory raised at every partition count, 20,000 raised at one only, and Parquet files never raised. `head(n)` with `n` of 1 or more raised everywhere when the failing row was the first.
 - **Workaround:** to have the error raised at every partition count, call `collect()` before `head(0)`, or `count()` on the table without it.
 - **Class:** defect, documented for 0.3.0 by the [#572 decision](https://github.com/seqframe/seqframe/issues/572#issuecomment-7973648901).
 - **Owner:** [#588](https://github.com/seqframe/seqframe/issues/588).
 - **Evidence:** one-off runs at 1, 2 and 16 partitions, on 3 and 20,000 rows, from memory and from Parquet. No test in the suite covers it.
-- **Checked:** `4bbd7f2`, 2026-12-23, on a debug build.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the cases above, at 1, 2 and 16 partitions, on 2, 3 and 20,000 rows, from memory and from Parquet; `distinct` and `agg` from memory.
 
 ### Row order of a join's result
 
@@ -159,7 +159,7 @@ except ValueError:
 - **Class:** accepted: this package leaves the order undefined (#492). The v0.5 contract (§12.1) defines it for `inner` and `left` joins, which is not implemented here.
 - **Owner:** [#492](https://github.com/seqframe/seqframe/issues/492).
 - **Evidence:** one-off runs of the four join types, with and without `strategy="merge"`, on 20,000 rows sorted on the left at 1, 2 and 16 partitions, for the undefined order; for the workaround, the example below and one-off runs against an order computed in Python, on 20,000 left rows with shuffled IDs and up to two matches each, at 1, 2 and 16 partitions: sorting by the left position and then the right one gave the expected order for all four join types.
-- **Checked:** `4bbd7f2`, 2026-12-23, on a debug build; the workaround at `846fffc`, 2026-12-23, on a debug build.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the four join types at 1, 2 and 16 partitions on 20,000 left rows, and the workaround, which gave the expected order for all four. On several partitions, 20 reads of a four-row left join came back in more than one order.
 
 ```python
 from seqframe import SeqFrame
@@ -181,6 +181,17 @@ print([(row["id"], row["fill"]) for row in by_id])
 > [(1, 1), (2, 1), (2, 2)]
 > ```
 
+### Ctrl-C does not stop a running query
+
+- **Affects:** every call while the engine runs a query inside it: `to_arrow()`, `count()`, `collect()`, the writers, and the [eager steps](#eager-steps-in-lazy-pipelines) while they read their input. `agg` and the other lazy steps only build the plan and return at once; the call that reads their result is the one affected. In a notebook, "Interrupt kernel" is affected the same way.
+- **Precondition:** an interrupt (`SIGINT`) while the main thread waits for the engine. Python code that SeqFrame calls, such as the callback of `fold`, is interrupted at once.
+- **Behavior:** Python raises `KeyboardInterrupt` only when the engine returns, so the interrupt takes as long as the rest of the query. Results are not affected. An interrupted write still finishes: the new file is in place when `KeyboardInterrupt` is raised.
+- **Workaround:** try a pipeline on a small slice of the data first. After an interrupt, wait if you can: the exception arrives when the query ends, and the session keeps its variables. A `fold` that has reached its callback stops at once. Only ending the process stops the engine sooner, which loses the session's variables and can leave a write's temporary file, as [file writers](#file-writers) says; so run a query that may take too long in a process of its own.
+- **Class:** defect. The owner decided on 2026-12-27 that it does not hold up 0.3.0.
+- **Owner:** [#625](https://github.com/seqframe/seqframe/issues/625).
+- **Evidence:** one-off runs: a sort and rolling window over 5 million rows, interrupted partway. No test in the suite covers it.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: queries of 1.8 to 3.4 s, interrupted a quarter of the way through, raised `KeyboardInterrupt` only when they ended, through `to_arrow()`, `count()`, `collect()`, `write_parquet()`, `write_csv()`, `rvs`, a `distinct` with keys, and `to_arrow()` on the result of `agg`, whose own call took 0.2 ms. A `fold` over such an input waited for the read to end (1.36 s) when interrupted during it, and stopped within about 0.01 s when interrupted in its callbacks.
+
 ### File writers
 
 - **Affects:** `write_csv` and `write_parquet`.
@@ -197,7 +208,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted: the limits of the fix that closed #259, as merged.
 - **Owner:** #320 (merged as `2075c03`); #334 (no directory flush and no opt-out).
 - **Evidence:** the `write_csv()` and `write_parquet()` docstrings; the CHANGELOG (Unreleased → Fixed, #259); `test_atomic_writers.py`.
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel, by `test_atomic_writers.py` (Linux; its macOS cases skip there) and by a write killed midway, which left its temporary file and no output. The power-loss and `/mnt/c` points were not exercised.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel, by `test_atomic_writers.py` and by a write killed midway, which left its temporary file and no output. Two of its tests, on a file that is itself a mount point, were skipped in all nine cells: the Linux runners do not allow `unshare -rm`, and macOS has no mount namespaces. They passed in a separate run on the candidate wheel, so that point is checked on Linux x86-64 only. The ACL, `/proc` and `LD_PRELOAD` tests ran only in the cells of the platform they are for. The power-loss and `/mnt/c` points were not exercised.
 
 ### Expression names outside the reference
 
@@ -208,7 +219,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** deliberate: the catch-all is how `r.col.method()` is captured (the `ColumnExpr.__getattr__` docstring).
 - **Owner:** #509 (the closed set of method names planned for v0.5).
 - **Evidence:** `src/ops/aggregation.rs` (`pyexpr_to_agg_plan`); `test_statistical_aggs.py`.
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel: the unknown names raise and the three unlisted ones run.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the unknown names raise and the three unlisted ones run.
 
 ### Rolling aggregates other than mean, sum, min, max, count and std
 
@@ -219,7 +230,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** deliberate: the engine runs the six aggregates named above over a window and refuses any other name with an error.
 - **Owner:** #509 (the closed set of method names planned for v0.5).
 - **Evidence:** `test_stub_parity.py` (`test_undeclared_rolling_aggregates_are_refused`).
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel: the four raise and the six run.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the four raise and the six run.
 
 ### Integer overflow
 
@@ -230,7 +241,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted (owner decision, [#333](https://github.com/seqframe/seqframe/issues/333#issuecomment-8023635526)).
 - **Owner:** #502.
 - **Evidence:** a one-off run; see [Numeric precision](../NUMERIC_PRECISION.md).
-- **Checked:** 2026-12-24, on the published 0.1.0 wheel, Linux x86-64, with pyarrow 25.0.1.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: every operation listed wraps, and the workaround gives the exact sum.
 
 ### Overflow of a decimal128 sum
 
@@ -241,7 +252,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted (owner decision, [#333](https://github.com/seqframe/seqframe/issues/333#issuecomment-8023635526)).
 - **Owner:** #502.
 - **Evidence:** a one-off run; see [Numeric precision](../NUMERIC_PRECISION.md).
-- **Checked:** 2026-12-24, on the published 0.1.0 wheel, Linux x86-64, with pyarrow 25.0.1.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the three sums wrap, the three operators raise, and `decimal256` gives the exact sum.
 
 ### Rolling float statistics after a much larger value
 
@@ -252,7 +263,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted (owner decision, [#333](https://github.com/seqframe/seqframe/issues/333#issuecomment-8023635526)).
 - **Owner:** #501.
 - **Evidence:** a one-off run; see [Numeric precision](../NUMERIC_PRECISION.md).
-- **Checked:** 2026-12-24, on the published 0.1.0 wheel, Linux x86-64, with pyarrow 25.0.1.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the example, an error of 9e-8 in `rolling(5).sum()` after 1e9, and both wrong `std` results. `NaN` was common: in some runs every later window gave it. A wrong `0.0` was rare.
 
 ### Nanoseconds of a time64 column in Python values
 
@@ -263,7 +274,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted (owner decision, [#333](https://github.com/seqframe/seqframe/issues/333#issuecomment-8016638981)): outside the scope of the 0.3.0 preview. [Numeric precision](../NUMERIC_PRECISION.md) has the wider picture.
 - **Owner:** #567.
 - **Evidence:** a one-off run.
-- **Checked:** 2026-12-24, on the published 0.1.0 wheel, Linux x86-64, with pyarrow 25.0.1 and 26.0.0.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: all three cut the nanoseconds, and `to_arrow()` keeps them.
 
 ### Eager steps in lazy pipelines
 
@@ -274,7 +285,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** deliberate: ADR 0005 inventories the eager boundaries of the relational transforms and ADR 0010 those of partitioning.
 - **Owner:** ADR 0005, ADR 0010.
 - **Evidence:** [ADR 0005](../adr/0005-no-materialization-rule.md), [ADR 0010](../adr/0010-four-table-object-types.md), `test_no_materialization_rule.py`.
-- **Checked:** `28dc317`, 2026-12-20, on the audit wheel, by calling each on an input whose execution fails: an eager step raises at the call. `update` and `delete(predicate)` did not, so they are lazy and were removed from this entry, which had followed ADR 0005 (now corrected). The `first().count()` path was checked in the source only.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel, by calling each on an input whose execution fails: an eager step raises at the call. `pivot` raised only when the failing column was the one it pivots on, since it reads only that column early. `update` and `delete(predicate)` are lazy. The `first().count()` path was checked in the source only, at `28dc317`.
 
 ### `fold` over dictionary columns in very short chunks
 
@@ -285,7 +296,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted: the combination is rare and costs only time, and handling it would need a separate path for dictionaries.
 - **Owner:** owner decision of 2026-12-20 on #569.
 - **Evidence:** `_join_chunks` in `py-seqframe/seqframe/transforms.py`; the timings are from a one-off run, recorded on #569.
-- **Checked:** `68096fb`, 2026-12-20, for the ratios; `28dc317`, the same day, on the audit wheel, where 7-row chunks took 1.3 s and the same rows joined first 0.3 s.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: 200,000 rows in 7-row chunks took 1.4 s, and the same rows joined first 0.34 s. The ratios above are from `68096fb`, 2026-12-20.
 
 ### A short tail can keep its input in memory
 
@@ -296,7 +307,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted: a slice never holds more than the input, while the copies could be many times larger, and avoiding both needs code for each Arrow layout. v0.5 decodes dictionary and run-end encoded columns and turns list views into lists (contract §6.2).
 - **Owner:** owner decisions of 2026-12-22 on #582.
 - **Evidence:** `test_a_tail_holds_no_more_than_its_input` and `test_chunks_that_share_storage_are_not_copied_apart` in `test_lazy_tail.py`; the 8.3 MB are from a one-off run.
-- **Checked:** `b67af14`, 2026-12-22, on #584's debug build.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: after the input was deleted, a five-row tail, a one-row slice of it and its `id` column alone each held 12.0 MB of a 12.0 MB input, and `to_pylist()` held none.
 
 ### tail of an ordered dictionary column after assume_sorted
 
@@ -307,7 +318,7 @@ print([(row["id"], row["fill"]) for row in by_id])
 - **Class:** accepted: DataFusion's projection rebuilds the field without the flag, keeping it would need an optimizer rule of its own, and v0.5 decodes dictionary columns (contract §6.2, #515).
 - **Owner:** owner decision of 2026-12-22 on #584; #515 removes the case.
 - **Evidence:** `test_a_declared_order_loses_the_ordered_flag_not_the_categories` in `test_lazy_tail.py`.
-- **Checked:** 2026-12-22, on #584's debug build.
+- **Checked:** `0d6b493`, 2026-12-27, on the candidate wheel: the flag is kept without a declared order, and lost after `assume_sorted`, after `sort`, and in a `derive` after `assume_sorted`.
 
 ## Resolved
 
