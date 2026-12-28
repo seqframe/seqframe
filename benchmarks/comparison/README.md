@@ -67,7 +67,8 @@ in the file's.
   all timed runs and their range.
 - **Threads.** Every engine gets the same number: `pinned_engine` for SeqFrame,
   `threads` for DuckDB, `POLARS_MAX_THREADS`, and pyarrow's pool for reading in pandas.
-- **Contention.** A cell during which other processes used more than half a
+- **Contention.** A process starts once the machine is quiet, or after
+  `--patience` seconds. A cell during which other processes used more than half a
   core is measured again, twice at most. The discarded attempts stay in `run.json`, and
   a cell that never had a quiet attempt is marked.
 - **Memory.** Peak RSS is the kernel's high-water mark, reset before each trial.

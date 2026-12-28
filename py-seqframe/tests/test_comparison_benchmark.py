@@ -164,6 +164,7 @@ def controller(monkeypatch, tmp_path):
         about = {"path": tmp_path / "x.parquet", "rows": 10}
         monkeypatch.setattr(run, "datasets", lambda *_: {"hits": about, "series": about})
         monkeypatch.setattr(run, "run_worker", lambda python, request, limit, timeout: worker(request))
+        monkeypatch.setattr(run, "wait_until_quiet", lambda patience: 0.0)
         out = tmp_path / "out"
         status = run.main(["--out", str(out), "--only", "^sessions/", *arguments])
         return status, json.loads((out / "run.json").read_text()), out
@@ -209,6 +210,17 @@ def test_a_contended_cell_is_measured_again_and_its_attempts_are_kept(controller
     _, record, _ = controller(worker, "--rounds", "1")
     [process] = record["cells"]["sessions/seqframe/kernel"]
     assert (process["contended"], len(process["contended_attempts"])) == (False, 2)
+
+
+def test_a_process_starts_once_the_machine_is_quiet(monkeypatch):
+    # 8 busy cores, then 8, then idle, on a clock that only sleeping moves.
+    clock, ticks = [0.0], run.os.sysconf("SC_CLK_TCK")
+    monkeypatch.setattr(run.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(run.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(run, "busy_jiffies", lambda: int(min(clock[0], 6) * 8 * ticks))
+    assert run.wait_until_quiet(60) == 9
+    clock[0] = 0.0
+    assert run.wait_until_quiet(2) == 3  # Patience is over: measure, and let the check afterwards judge.
 
 
 def test_a_cell_that_stays_contended_is_marked(controller):

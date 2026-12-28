@@ -33,6 +33,7 @@ sys.path[:0] = [str(HERE.parent)]
 
 from comparison import cells, report  # noqa: E402  (path set above)
 from crossver import host  # noqa: E402
+from crossver.worker import busy_jiffies  # noqa: E402
 
 REQUIREMENTS = HERE / "requirements.txt"
 PYTHON = "3.13"
@@ -184,10 +185,22 @@ def other_cores(response: dict[str, Any]) -> float | None:
     return sum(t["other_cpu_s"] for t in trials) / sum(t["wall_s"] for t in trials)
 
 
-def measure(python: Path, request: dict[str, Any], limit: int, timeout: float) -> dict[str, Any]:
-    """Measure a cell, again while other processes were busy. Every attempt is kept."""
+def wait_until_quiet(patience: float) -> float:
+    """Wait until the machine is idle for three seconds, or ``patience`` is over; the seconds waited."""
+    start = time.monotonic()
+    while (before := busy_jiffies()) is not None:
+        time.sleep(3)
+        used = ((busy_jiffies() or before) - before) / os.sysconf("SC_CLK_TCK") / 3
+        if used <= CONTENDED_CORES or time.monotonic() - start > patience:
+            break
+    return time.monotonic() - start
+
+
+def measure(python: Path, request: dict[str, Any], limit: int, timeout: float, patience: float) -> dict[str, Any]:
+    """Measure a cell on a quiet machine, again if others were busy meanwhile. Every attempt is kept."""
     discarded: list[dict[str, Any]] = []
     while True:
+        wait_until_quiet(patience)
         response = run_worker(python, request, limit, timeout)
         others = other_cores(response)
         response["other_cores"] = others
@@ -302,7 +315,7 @@ def compare(args: argparse.Namespace) -> int:
             earlier = record["cells"][cell]
             if earlier and earlier[-1]["status"] != "measured":
                 continue  # It failed for a reason of its own; it would again.
-            response = measure(python, request(cell, args.warmups, args.trials), limit, args.timeout)
+            response = measure(python, request(cell, args.warmups, args.trials), limit, args.timeout, args.patience)
             earlier.append(response)
             expected = record["references"][cells.CELLS[cell].workload]["answer"]
             attempts = [*response["contended_attempts"], response]
@@ -338,6 +351,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--trials", type=int, default=MIN_TRIALS, help=f"timed runs per process, at least {MIN_TRIALS} without --smoke")
     parser.add_argument("--memory-limit-gib", type=float, default=round(usable_memory() * 2 / 3 / 2**30, 1), help="stop a process that holds more than this (default: two thirds of the memory)")
     parser.add_argument("--timeout", type=float, default=900, help="seconds one process may take (default: 900)")
+    parser.add_argument("--patience", type=float, default=1800, help="seconds to wait before each process for other processes to finish (default: 1800)")
     parser.add_argument("--only", metavar="REGEX", help="measure only the cells whose workload/engine/variant matches")
     parser.add_argument("--smoke", action="store_true", help="allow fewer trials and mark the run as no evidence")
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "seqframe-comparison", help="where the environment is kept")
