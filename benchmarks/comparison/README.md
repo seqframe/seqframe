@@ -12,7 +12,9 @@ uv run --group bench python benchmarks/prepare_data.py
 python benchmarks/comparison/run.py --out /tmp/comparison
 ```
 
-`run.py` needs uv and Python 3.13 or later, and nothing installed. It makes its own
+`run.py` needs Linux, uv and Python 3.13 or later, and nothing installed. On macOS it stops with
+an error before it downloads or measures anything: the memory limit and the check for other
+processes read `/proc`, and without them a run would only look like one that had both. It makes its own
 environment from `requirements.txt`, where every wheel is pinned by its
 SHA-256, and generates the synthetic series. It writes `run.json`, with every
 raw sample, and `tables.md`. To try the harness itself in under a minute:
@@ -81,8 +83,9 @@ in the file's.
 - **Memory.** Peak RSS is the kernel's high-water mark, reset before each trial.
   It counts mapped pages of cached files, which some engines use and
   others do not, so the tables also give the peak of anonymous memory, sampled every 20 ms over the
-  whole process, swapped-out pages included. A process that holds more than `--memory-limit-gib` is stopped,
-  and the table says so. DuckDB may use 80 % of that, its default share.
+  whole process, swapped-out pages included. A process that holds more than `--memory-limit-gib` of
+  anonymous memory is stopped, and the table says so. If that memory cannot be read while a process
+  runs, the process and the whole run are stopped. DuckDB may use 80 % of the limit, its default share.
 - **Cache.** The warm-up leaves the columns a cell needs in the file cache, so
   the times are warm. `read_bytes` in `run.json` shows what a trial still read
   from storage, where the file system counts it.

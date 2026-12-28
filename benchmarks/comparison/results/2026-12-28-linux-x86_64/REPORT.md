@@ -125,8 +125,8 @@ python benchmarks/comparison/run.py --out OUT
 
 The sorted file's digest depends on the DuckDB version that writes it (2.0.1 here).
 
-Since that commit the harness ends a process at its first wrong answer and accepts a data path with
-an apostrophe. The queries and the timed region are the same.
+Since that commit the harness ends a process at its first wrong answer, accepts a data path with
+an apostrophe, and stops where it cannot read a process's memory or the machine's CPU time. The queries and the timed region are the same.
 
 ## Limitations
 

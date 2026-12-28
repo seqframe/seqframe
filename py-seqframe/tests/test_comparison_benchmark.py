@@ -193,6 +193,7 @@ def test_a_worker_gets_the_requested_thread_counts_whatever_the_shell_has(tmp_pa
         '"$RAYON_NUM_THREADS" "$RAYON_RS_NUM_CPUS" "$POLARS_MAX_THREADS" > "$4"\n'
     )
     python.chmod(0o755)
+    monkeypatch.setattr(run, "anonymous_bytes", lambda pid: 2**20)
     assert run.run_worker(python, {"threads": 3}, 2**40, 60)["seen"] == "3  3"
 
 
@@ -285,6 +286,7 @@ def controller(monkeypatch, tmp_path):
     """``compare`` with its environment, data and workers replaced; returns its exit status and record."""
 
     def start(worker, *arguments):
+        monkeypatch.setattr(run, "require_accounting", lambda: None)
         monkeypatch.setattr(run, "make_environment", lambda root: Path(sys.executable))
         about = {"path": tmp_path / "x.parquet", "rows": 10}
         monkeypatch.setattr(run, "datasets", lambda *_: {"hits": about, "series": about})
@@ -317,27 +319,6 @@ def test_a_wrong_answer_fails_the_run_and_gives_no_table(controller):
         report.tables(record)
 
 
-def test_an_invalid_result_fails_the_run_and_gives_no_table(controller, monkeypatch, tmp_path):
-    """The worker's own response to a fractional value, given to the controller."""
-    worker = load("worker")
-
-    def fractional(request):
-        raise cells.InvalidResult("prev holds 1.5, which is no exact int64")
-
-    monkeypatch.setattr(worker, "build_problems", lambda version: [])
-    monkeypatch.setattr(worker, "measure", fractional)
-    asked, answered = tmp_path / "request.json", tmp_path / "response.json"
-    asked.write_text(json.dumps({"seqframe": "0"}))
-    worker.main([str(asked), str(answered)])
-    invalid = json.loads(answered.read_text())
-    assert invalid["status"] == "invalid"
-
-    status, record, out = controller(lambda request: measured(trial(1.0)) if not request["warmups"] else invalid)
-    assert (status, record["status"]) == (1, "failed")
-    assert "invalid result: prev holds 1.5" in record["reason"]
-    assert not (out / "tables.md").exists()
-
-
 @pytest.fixture
 def real_worker(monkeypatch, tmp_path):
     """The worker's own ``main`` on a cell whose runs give ``results``; an exception among them is raised."""
@@ -362,6 +343,23 @@ def real_worker(monkeypatch, tmp_path):
         return json.loads(answered.read_text()), list(left)
 
     return respond
+
+
+def test_an_invalid_result_fails_the_run_and_gives_no_table(controller, real_worker):
+    """A count that is no integer, through the worker's own response, whichever engines are installed."""
+
+    def worker(request):
+        if request["cell"] != "sessions/polars/streaming":
+            return measured(*[trial(1.0)] * request["trials"])
+        response, _ = real_worker(request, [7, 7.5])
+        assert response["status"] == "invalid"
+        return response
+
+    status, record, out = controller(worker)
+    assert (status, record["status"]) == (1, "failed")
+    assert record["reason"].startswith("sessions/polars/streaming returned an invalid result: ")
+    assert "7.5" in record["reason"]
+    assert not (out / "tables.md").exists()
 
 
 def test_a_wrong_answer_before_a_failing_trial_fails_the_run_and_gives_no_table(controller, real_worker):
@@ -402,9 +400,87 @@ def test_a_process_stopped_after_a_wrong_answer_still_gave_it(tmp_path, monkeypa
     python, wrote = tmp_path / "python", tmp_path / "wrote"
     python.write_text(f"#!/bin/sh\nprintf '{{\"status\": \"{said}\"}}' > \"$4\"\n: > '{wrote}'\nexec sleep 60\n")
     python.chmod(0o755)
+    monkeypatch.setattr(run, "anonymous_bytes", lambda pid: 2**20)
     # Time runs out as soon as the response is there.
     monkeypatch.setattr(run.time, "monotonic", lambda: 100.0 if wrote.exists() else 0.0)
     assert run.run_worker(python, {"threads": 3}, 2**40, 50)["status"] == kept
+
+
+def replace_proc(monkeypatch, text):
+    """Every file in /proc holds ``text``; None for a system without /proc."""
+    real = Path.read_text
+
+    def read(path, *args, **kwargs):
+        if not str(path).startswith("/proc/"):
+            return real(path, *args, **kwargs)
+        if text is None:
+            raise FileNotFoundError(path)
+        return text
+
+    monkeypatch.setattr(Path, "read_text", read)
+
+
+@pytest.mark.parametrize(
+    ("status", "held"),
+    [
+        ("State:\tR\nVmRSS:\t 9 kB\nRssAnon:\t 5 kB\nRssFile:\t 4 kB\nVmSwap:\t 2 kB\n", 7 * 1024),
+        ("State:\tZ (zombie)\nThreads:\t1\n", 0),  # Exiting: the kernel has no memory to state.
+        ("State:\tR\nVmRSS:\t 9 kB\n", None),  # Running, on a kernel that does not split its memory.
+        (None, None),
+    ],
+    ids=["running", "exiting", "no-rssanon", "no-proc"],
+)
+def test_memory_that_cannot_be_read_is_not_that_of_an_exiting_process(monkeypatch, status, held):
+    replace_proc(monkeypatch, status)
+    assert run.anonymous_bytes(1) == held
+
+
+@pytest.mark.parametrize(("memory", "busy"), [(None, 1), (0, 1), (2**20, None)])
+def test_a_system_without_accounting_is_refused_before_any_work(tmp_path, monkeypatch, capsys, memory, busy):
+    monkeypatch.setattr(run, "anonymous_bytes", lambda pid: memory)
+    monkeypatch.setattr(run, "busy_jiffies", lambda: busy)
+    monkeypatch.setattr(run, "make_environment", lambda root: pytest.fail("work began"))
+    out = tmp_path / "out"
+    assert run.main(["--out", str(out), "--smoke"]) == 2
+    said = capsys.readouterr().err
+    assert "runs on Linux only" in said
+    assert ("--memory-limit-gib" in said, "/proc/stat" in said) == (not memory, busy is None)
+    assert not out.exists()
+
+
+def test_a_running_worker_whose_memory_cannot_be_read_is_stopped(tmp_path, monkeypatch):
+    python, pids = tmp_path / "python", []
+    python.write_text("#!/bin/sh\nexec sleep 60\n")
+    python.chmod(0o755)
+    monkeypatch.setattr(run, "anonymous_bytes", lambda pid: pids.append(pid))
+    with pytest.raises(run.Unusable, match="can no longer be read"):
+        run.run_worker(python, {"threads": 3}, 2**40, 60)
+    [pid] = pids  # At the first look, not at the timeout.
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+
+
+def test_a_worker_that_ended_before_its_memory_was_read_keeps_its_response(tmp_path, monkeypatch):
+    python = tmp_path / "python"
+    python.write_text("#!/bin/sh\nprintf '{\"status\": \"measured\"}' > \"$4\"\n")
+    python.chmod(0o755)
+
+    def gone(pid):
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)  # Ended, and left for the controller to reap.
+
+    monkeypatch.setattr(run, "anonymous_bytes", gone)
+    assert run.run_worker(python, {"threads": 3}, 2**40, 60)["status"] == "measured"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="reads Linux's /proc/PID/status")
+def test_a_worker_over_the_limit_is_stopped_by_the_kernels_own_count(tmp_path):
+    run.require_accounting()
+    python = tmp_path / "python"
+    python.write_text(f"#!/bin/sh\nexec '{sys.executable}' -c 'import time; x = b\"1\" * 2**26; time.sleep(60)'\n")
+    python.chmod(0o755)
+    response = run.run_worker(python, {"threads": 3}, 2**25, 60)
+    assert response["status"] == "memory_limit"
+    assert response["peak_anonymous_bytes"] > 2**25
 
 
 def test_a_refused_build_fails_the_run(controller):

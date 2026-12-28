@@ -6,11 +6,12 @@
 One command: it makes the pinned environment and the synthetic series, checks
 both inputs' order, gets DuckDB's answer to every workload, measures every cell
 in fresh processes, and writes ``run.json`` and its tables, ``tables.md``. It
-needs uv and ``benchmarks/data/hits_sorted.parquet``, which ``prepare_data.py``
-makes. See ``benchmarks/comparison/README.md``.
+needs Linux, uv and ``benchmarks/data/hits_sorted.parquet``, which
+``prepare_data.py`` makes. See ``benchmarks/comparison/README.md``.
 
 Exit status: 0 when every cell that finished returned DuckDB's answer, 1 when
-one did not or the SeqFrame build is not the pinned wheel, 2 for unusable input.
+one did not or the SeqFrame build is not the pinned wheel, 2 for unusable input
+or a system on which a run cannot be measured.
 """
 
 from __future__ import annotations
@@ -138,17 +139,42 @@ def storage(path: Path) -> dict[str, Any]:
 
 
 def anonymous_bytes(pid: int) -> int | None:
-    """Memory the process holds that is not a cached file, swapped out or not; None where the kernel does not say."""
+    """Memory the process holds that is not a cached file, swapped out or not; None where the kernel does not say.
+
+    An exiting process has given its memory back, and Linux then leaves every
+    memory field out of its status. That is 0, not None.
+    """
     try:
         status = Path(f"/proc/{pid}/status").read_text()
     except OSError:
         return None
-    sizes = re.findall(r"^(?:RssAnon|VmSwap):\s+(\d+) kB", status, re.MULTILINE)
-    return sum(map(int, sizes)) * 1024 if sizes else None
+    kib = {name: int(size) for name, size in re.findall(r"^(VmRSS|RssAnon|VmSwap):\s+(\d+) kB", status, re.MULTILINE)}
+    if "RssAnon" in kib:
+        return (kib["RssAnon"] + kib.get("VmSwap", 0)) * 1024
+    return None if kib else 0
+
+
+def require_accounting() -> None:
+    """Refuse a system that does not state what the memory limit and the check for other processes need."""
+    missing = []
+    # This process is running, so 0 is no answer either.
+    if not anonymous_bytes(os.getpid()):
+        missing.append("a process's anonymous memory (RssAnon in /proc/PID/status), so --memory-limit-gib would stop nothing")
+    try:
+        busy = busy_jiffies()
+    except OSError:
+        busy = None
+    if busy is None:
+        missing.append("the machine's CPU time (/proc/stat), so a run disturbed by other processes would look quiet")
+    if missing:
+        raise Unusable(f"the comparison runs on Linux only; this system ({sys.platform}) does not state {'; nor '.join(missing)}")
 
 
 def run_worker(python: Path, request: dict[str, Any], limit: int, timeout: float) -> dict[str, Any]:
-    """Run one worker; stop it when it holds more than ``limit`` bytes or runs past ``timeout``."""
+    """Run one worker; stop it when it holds more than ``limit`` bytes or runs past ``timeout``.
+
+    A worker whose memory cannot be read is stopped too, and the run with it: the limit would not hold.
+    """
     with tempfile.TemporaryDirectory() as scratch:
         asked, answered = Path(scratch, "request.json"), Path(scratch, "response.json")
         asked.write_text(json.dumps(request))
@@ -156,14 +182,22 @@ def run_worker(python: Path, request: dict[str, Any], limit: int, timeout: float
         # Polars' pool, and rayon's, which SeqFrame's Parquet kernels run on.
         environment["POLARS_MAX_THREADS"] = environment["RAYON_NUM_THREADS"] = str(request["threads"])
         with Path(scratch, "stderr").open("w+") as stderr:
+            deadline = time.monotonic() + timeout
             process = subprocess.Popen(
                 [str(python), "-I", str(HERE / "worker.py"), str(asked), str(answered)],
                 cwd=scratch, env=environment, stdout=stderr, stderr=stderr,
             )  # fmt: skip
-            peak, deadline = 0, time.monotonic() + timeout
+            peak = 0
             stopped: dict[str, Any] | None = None
             while process.poll() is None:
-                peak = max(peak, anonymous_bytes(process.pid) or 0)
+                held = anonymous_bytes(process.pid)
+                if held is None:
+                    if process.poll() is not None:
+                        break  # It ended between the two looks.
+                    process.kill()
+                    process.wait()
+                    raise Unusable(f"the memory of {request.get('cell', 'a worker')} can no longer be read, so its limit cannot be enforced")
+                peak = max(peak, held)
                 if peak > limit:
                     stopped = {"status": "memory_limit", "reason": f"held more than {limit / 2**30:.0f} GiB"}
                 elif time.monotonic() > deadline:
@@ -257,6 +291,7 @@ def datasets(python: Path, args: argparse.Namespace, wanted: set[str]) -> dict[s
 
 
 def compare(args: argparse.Namespace) -> int:
+    require_accounting()
     started = datetime.datetime.now(datetime.UTC)
     python = make_environment(args.cache)
     chosen = [c for c in cells.CELLS if args.only is None or re.search(args.only, c)]
@@ -361,7 +396,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--rounds", type=int, default=3, help="processes per cell (default: 3)")
     parser.add_argument("--warmups", type=int, default=1, help="untimed runs at the start of each process (default: 1)")
     parser.add_argument("--trials", type=int, default=MIN_TRIALS, help=f"timed runs per process, at least {MIN_TRIALS} without --smoke")
-    parser.add_argument("--memory-limit-gib", type=float, default=round(usable_memory() * 2 / 3 / 2**30, 1), help="stop a process that holds more than this (default: two thirds of the memory)")
+    parser.add_argument("--memory-limit-gib", type=float, default=round(usable_memory() * 2 / 3 / 2**30, 1), help="stop a process that holds more anonymous memory than this (default: two thirds of the memory)")
     parser.add_argument("--timeout", type=float, default=900, help="seconds one process may take (default: 900)")
     parser.add_argument("--patience", type=float, default=1800, help="seconds to wait before each process for other processes to finish (default: 1800)")
     parser.add_argument("--only", metavar="REGEX", help="measure only the cells whose workload/engine/variant matches")
