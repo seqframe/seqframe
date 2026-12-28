@@ -140,18 +140,13 @@ def test_long_cjk_header_truncates_and_aligns(capsys):
     assert lines[0] == f"| {'列' * 23}...  |"
 
 
-def test_repr_repr_html_and_linked_show_align(capsys):
+def test_linked_show_aligns(capsys):
     orders = SeqFrame.from_rows([{"id": 1, "item": "啤酒"}, {"id": 2, "item": "beer"}])
     prices = SeqFrame.from_rows([{"id": 1, "note": "促销"}, {"id": 2, "note": "sale"}])
-
-    repr_table = "\n".join(repr(orders).splitlines()[2:])
-    _assert_aligned(repr_table)
-
-    html = orders._repr_html_()
-    assert "| 啤酒 |" in html
-    assert "| beer |" in html
 
     linked = orders.link(prices, on=lambda o, p: o.id == p.id, as_="p")
     linked.show()
     linked_out = capsys.readouterr().out
     _assert_aligned(linked_out)
+    assert "| 啤酒 |" in linked_out
+    assert "| beer |" in linked_out

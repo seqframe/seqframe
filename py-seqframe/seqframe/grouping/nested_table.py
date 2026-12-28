@@ -512,6 +512,10 @@ class _LazyFirstSeqFrame:
     def __len__(self) -> int:
         return self.count()
 
+    def __repr__(self) -> str:
+        """The table's description; building the plan executes nothing."""
+        return repr(self._materialize())
+
     # -- Delegate everything else to materialized SeqFrame --
 
     def __getattr__(self, name):

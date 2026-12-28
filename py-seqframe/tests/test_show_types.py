@@ -56,8 +56,6 @@ def test_time_of_day(capsys):
     assert _cells(capsys, SeqFrame.from_arrow(pa.table({"t": values})), "t") == ["09:30:00", "None"]
 
 
-def test_repr_previews_a_decimal_column():
+def test_decimal_column(capsys):
     values = pa.array([Decimal("1.50")], pa.decimal128(10, 2))
-    text = repr(SeqFrame.from_arrow(pa.table({"d": values})))
-    assert "1.50" in text
-    assert "[unsupported type]" not in text
+    assert _cells(capsys, SeqFrame.from_arrow(pa.table({"d": values})), "d") == ["1.50"]

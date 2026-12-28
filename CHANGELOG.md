@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- **Breaking:** Displaying a table no longer executes it (#643, contract §3.2). `repr(t)` lists the column names, types and declared order, and a table no longer defines `_repr_html_`, so a notebook cell ending in a table shows that text. Such a cell ran the whole query four times to count the rows and preview the first ones, and showed `rows=?` or `(no data loaded)` when the query failed. To see rows, call `t.show()`; `t.head()` returns another lazy table, so it displays no rows either. The text of `repr` is for reading, not parsing. The tables `group_ordered(...).first()` returns display the same way.
+
 ## 0.3.0 Public Preview
 
 The package's code is the same as in 0.2.1; only the version and the documentation changed. This release is the Public Preview: the current API with its [known limitations](docs/reference/limitations.md) written down. The v0.5 API will break it without compatibility shims (contract §1.4).
