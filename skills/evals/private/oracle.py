@@ -6,6 +6,7 @@ Keep this directory out of reach of the agent under test.
 """
 import collections
 import json
+import math
 import pathlib
 import sys
 
@@ -210,8 +211,251 @@ def hot_runs(root):
     return answer(), {"nulls-skipped": answer(skip_null=True), "latest-tie": answer(later=True)}
 
 
+def crossover_trades(root):
+    def answer(overlap=False, delay=1):
+        out = []
+        for symbol, days in groups(load(root, "bars", "symbol", "date"), "symbol").items():
+            close = [d["close"] for d in days]
+            above = [None if i < 19 else sum(close[i - 4:i + 1]) / 5 > sum(close[i - 19:i + 1]) / 20
+                     for i in range(len(close))]
+            returns, free = [], 0
+            for i in range(1, len(close)):
+                if not above[i] or above[i - 1] is not False or i < free:
+                    continue
+                buy = i + delay
+                for j in range(buy + 1, len(close)):
+                    if close[j] <= 0.96 * close[buy] or j == buy + 10:
+                        returns.append(close[j] / close[buy] - 1)
+                        free = 0 if overlap else j + 1
+                        break
+                else:
+                    free = 0 if overlap else len(close)
+            out.append({"symbol": symbol, "trades": len(returns),
+                        "avg_return": sum(returns) / len(returns) if returns else None})
+        return out
+    return answer(), {"signals-overlap": answer(overlap=True), "buy-on-signal-day": answer(delay=0)}
+
+
+def heater_minutes(root):
+    def answer(memory=True, cap=15):
+        out = []
+        for tank, items in groups(load(root, "tanks", "tank", "minute"), "tank").items():
+            on, starts, minutes = False, 0, 0
+            for item, after in zip(items, items[1:] + [None]):
+                temp, before = item["temp"], on
+                if temp is not None:
+                    on = temp < 18 or (memory and on and temp <= 21)
+                starts += on and not before
+                if on and after:
+                    minutes += min(after["minute"] - item["minute"], cap)
+            out.append({"tank": tank, "starts": starts, "minutes_on": minutes})
+        return out
+    return answer(), {"no-memory": answer(memory=False), "gaps-uncapped": answer(cap=10**9)}
+
+
+def peak_lines(root):
+    def answer(extra=0):
+        out = []
+        for office, calls in groups(load(root, "calls", "office", "start"), "office").items():
+            use = collections.Counter(s for c in calls for s in range(c["start"], c["end"] + extra))
+            peak = max(use.values())
+            at = [s for s, lines in use.items() if lines == peak]
+            out.append({"office": office, "peak": peak, "first_at": min(at), "seconds": len(at)})
+        return out
+    return answer(), {"ends-late": answer(1)}
+
+
+def trailing_spend(root):
+    def answer(total):
+        out = []
+        for customer, rows in groups(load(root, "payments", "customer", "date"), "customer").items():
+            sums = [(total(rows, i), row["date"]) for i, row in enumerate(rows)]
+            best = max(s for s, _ in sums)
+            out.append({"customer": customer, "highest": best, "first_day": min(d for s, d in sums if s == best)})
+        return out
+
+    def days(rows, i):
+        return sum(r["amount"] for r in rows if 0 <= (rows[i]["date"] - r["date"]).days < 30)
+    return answer(days), {
+        "thirty-rows": answer(lambda rows, i: sum(r["amount"] for r in rows[max(0, i - 29):i + 1])),
+        "within-day": answer(lambda rows, i: days(rows[:i + 1], i))}
+
+
+def split_drawdown(root):
+    splits = groups(load(root, "splits", "symbol", "date"), "symbol")
+
+    def answer(divided):
+        out = []
+        for symbol, days in groups(load(root, "raw_prices", "symbol", "date"), "symbol").items():
+            price = [d["close"] / math.prod(s["ratio"] for s in splits.get(symbol, []) if divided(d["date"], s["date"]))
+                     for d in days]
+            worst, high, found = 0, 0, None
+            for i, value in enumerate(price):
+                if value >= price[high]:
+                    high = i
+                if value / price[high] - 1 < worst:
+                    worst, found = value / price[high] - 1, (high, i)
+            top, low = found
+            back = [d["date"] for d, value in zip(days[low:], price[low:]) if value >= price[top]]
+            out.append({"symbol": symbol, "max_drawdown": worst, "peak_day": days[top]["date"],
+                        "low_day": days[low]["date"], "recovered": back[0] if back else None})
+        return out
+    return answer(lambda day, split: day < split), {
+        "unadjusted": answer(lambda day, split: False),
+        "split-day-divided": answer(lambda day, split: day <= split)}
+
+
+def news_excess(root):
+    market = load(root, "market", "date")
+    days, level = [m["date"] for m in market], [m["level"] for m in market]
+    stocks = {name: {days.index(r["date"]): r["close"] for r in rows}
+              for name, rows in groups(load(root, "stocks", "stock", "date"), "stock").items()}
+
+    def by_market_day(close, start, end, oldest):
+        found = []
+        for at in (start, end):
+            known = [k for k in close if at - oldest <= k <= at]
+            if not known:
+                return None
+            found.append(close[max(known)])
+        return found[1] / found[0] - 1
+
+    def by_stock_row(close, start, end, _):
+        rows = sorted(close)
+        zero = sum(k <= start for k in rows)
+        if not 1 <= zero < len(rows) - 5:
+            return None
+        return close[rows[zero + 5]] / close[rows[zero - 1]] - 1
+
+    def answer(change, oldest=3):
+        out = []
+        for kind, items in groups(load(root, "news", "kind", "news_id"), "kind").items():
+            excess = []
+            for item in items:
+                zero = sum(d < item["date"] for d in days)
+                start, end = zero - 1, zero + 5
+                if zero == len(days) or start < 0 or end >= len(days):
+                    continue
+                value = change(stocks[item["stock"]], start, end, oldest)
+                if value is not None:
+                    excess.append(value - (level[end] / level[start] - 1))
+            out.append({"kind": kind, "events": len(items), "used": len(excess),
+                        "avg_excess": sum(excess) / len(excess)})
+        return out
+    return answer(by_market_day), {"stock-rows": answer(by_stock_row),
+                                   "any-age": answer(by_market_day, oldest=10**6)}
+
+
+def first_release(root):
+    def answer(base):
+        out = []
+        for series, rows in groups(load(root, "releases", "series", "month", "published"), "series").items():
+            months = {(m.year * 12 + m.month): r for m, r in groups(rows, "month").items()}
+            pairs = []
+            for m, items in months.items():
+                before = [r for r in months.get(m - 1, []) if r["published"] <= items[0]["published"]]
+                if before:
+                    then = items[0]["value"] / base(before, months[m - 1])["value"] - 1
+                    pairs.append((then, items[-1]["value"] / months[m - 1][-1]["value"] - 1))
+            out.append({"series": series, "months": len(pairs), "sign_changes": sum((a > 0) != (b > 0) for a, b in pairs),
+                        "avg_revision": sum(b - a for a, b in pairs) / len(pairs)})
+        return out
+    return answer(lambda known, every: known[-1]), {
+        "later-revisions": answer(lambda known, every: every[-1]),
+        "earlier-first-value": answer(lambda known, every: known[0])}
+
+
+def support_clock(root):
+    def answer(working=lambda m: m // 1440 % 7 < 5 and 540 <= m % 1440 < 1020, report=40000):
+        clocks = collections.defaultdict(list)
+        for items in groups(load(root, "tickets", "ticket", "at", "seq"), "ticket").values():
+            ends = [i["at"] for i in items[1:]] + [items[-1]["at"] if report is None else report]
+            clocks[items[0]["team"]].append(sum(
+                working(m) for item, end in zip(items, ends) if item["status"] == "open" for m in range(item["at"], end)))
+        return [{"team": team, "tickets": len(c), "breached": sum(v > 480 for v in c), "longest": max(c)}
+                for team, c in clocks.items()]
+    return answer(), {"round-the-clock": answer(working=lambda m: True), "last-status-dropped": answer(report=None)}
+
+
+def retention(root):
+    months = {customer: {r["date"].year * 12 + r["date"].month - 1 for r in rows}
+              for customer, rows in groups(load(root, "orders", "customer", "date"), "customer").items()}
+    june = 2026 * 12 + 5
+
+    def answer(last):
+        out = []
+        for cohort in sorted({min(m) for m in months.values()}):
+            members = [m for m in months.values() if min(m) == cohort]
+            out += [{"cohort": f"{cohort // 12}-{cohort % 12 + 1:02d}", "months_later": k, "customers": len(members),
+                     "active": sum(cohort + k in m for m in members)} for k in (1, 2, 3) if cohort + k <= last]
+        return out
+    right = answer(june - 1)
+    return right, {"zero-missing": [r for r in right if r["active"]], "june-used": answer(june)}
+
+
+def fifo_cost(root):
+    def answer(split):
+        stock, out = collections.defaultdict(list), {}
+        for row in sorted(load(root, "receipts", "n") + load(root, "issues", "n"), key=lambda r: r["n"]):
+            units = stock[row["item"]]
+            if "unit_cost" in row:
+                units += [row["unit_cost"]] * row["qty"]
+                continue
+            taken = units[:row["qty"]] if split else units[:1] * row["qty"]
+            del units[:row["qty"]]
+            key = (row["item"], f"{row['date']:%Y-%m}")
+            total = out.setdefault(key, {"item": key[0], "month": key[1], "units": 0, "cost": 0})
+            total["units"] += row["qty"]
+            total["cost"] += sum(taken)
+        return list(out.values())
+    return answer(True), {"latest-cost": answer(False)}
+
+
+def paid_streak(root):
+    june = 2026 * 12 + 5
+
+    def answer(paid=lambda total: total > 0, step=lambda before, m: m == before + 1):
+        out = []
+        for member, rows in groups(load(root, "charges", "member", "date"), "member").items():
+            totals = collections.Counter()
+            for r in rows:
+                totals[r["date"].year * 12 + r["date"].month - 1] += r["amount"]
+            runs, before = [], None
+            for m in sorted(totals):
+                if not paid(totals[m]):
+                    before = None
+                    continue
+                if before is None or not step(before, m):
+                    runs.append([])
+                runs[-1].append(m)
+                before = m
+            best = max(runs, key=len)
+            out.append({"member": member, "longest": len(best), "longest_from": f"{best[0] // 12}-{best[0] % 12 + 1:02d}",
+                        "current": max((len(r) for r in runs if june in r), default=0)})
+        return out
+    return answer(), {"refunds-ignored": answer(paid=lambda total: True), "gaps-joined": answer(step=lambda b, m: True)}
+
+
+def rate_limit(root):
+    def answer(limit=50, rejected_pay=False):
+        out = []
+        for client, rows in groups(load(root, "requests", "client", "n"), "client").items():
+            level, last, results = 50, rows[0]["sec"], []  # in tenths of a token
+            for row in rows:
+                level, last = min(limit, level + row["sec"] - last), row["sec"]
+                results.append(level >= 10 * row["cost"])
+                if results[-1] or rejected_pay:
+                    level -= 10 * row["cost"]
+            runs = [len(r) for r in "".join("ar"[not ok] for ok in results).split("a")]
+            out.append({"client": client, "accepted": sum(results), "rejected": len(results) - sum(results),
+                        "worst_run": max(runs)})
+        return out
+    return answer(), {"no-limit": answer(limit=10**9), "rejected-pay": answer(rejected_pay=True)}
+
+
 TASKS = [top_days, moving_average, rebound, sessions, funnel, fill_cost, drawdown, room_use, alarms,
-         monthly_growth, lowest_balance, hot_runs]
+         monthly_growth, lowest_balance, hot_runs, crossover_trades, heater_minutes, peak_lines, trailing_spend,
+         split_drawdown, news_excess, first_release, support_clock, retention, fifo_cost, paid_streak, rate_limit]
 
 if __name__ == "__main__":
     data, out = map(pathlib.Path, sys.argv[1:3])
