@@ -5,7 +5,7 @@ description: Write and debug SeqFrame (Python, `from seqframe import SeqFrame`) 
 
 # SeqFrame
 
-SeqFrame is a lazy table library in which row order is part of the query. It looks like Polars and pandas but is neither: do not guess method names from them. This Skill was checked against **SeqFrame 0.2.1**. If `python -c "import seqframe; print(seqframe.__version__)"` prints another version, trust the installed package over this text.
+SeqFrame is a lazy table library in which row order is part of the query. It looks like Polars and pandas but is neither: do not guess method names from them. This Skill was checked against **SeqFrame 0.3.0**; 0.2.1 has the same code. If `python -c "import seqframe; print(seqframe.__version__)"` prints a version other than these two, trust the installed package over this text.
 
 ## The shape of a query
 
@@ -47,7 +47,7 @@ Check every query against this list before you report a result.
 
 ## Names that differ from pandas and Polars
 
-| You may expect | SeqFrame 0.2.1 |
+| You may expect | SeqFrame 0.3.0 |
 |---|---|
 | `r.close[-1]`, `df["close"]`, `r["close"]` | `r.close.shift(1, partition_by=...)`; columns are attributes; `getattr(r, "a b")` for odd names |
 | `and`, `or`, `not`, `1 < r.x < 5` | `&`, `\|`, `~` with parentheses; `r.x.between(1, 5)` |
@@ -125,7 +125,7 @@ Transforms build a plan. `count`, `len`, `show`, `to_*`, `write_*`, iteration, a
 - Look at `t.schema` and `t.sort_keys` first. They execute nothing.
 - To see data, use `t.head(5).to_dicts()`. Do not end a notebook cell with a table: displaying it runs the whole query four times.
 - When several later steps read one intermediate result and it fits in memory, call `.collect()` on it once.
-- A running query cannot be interrupted in 0.2.1. Test on a small slice or one symbol first. See [references/performance.md](references/performance.md).
+- A running query cannot be interrupted in 0.3.0. Test on a small slice or one symbol first. See [references/performance.md](references/performance.md).
 
 ## Before you report a result
 

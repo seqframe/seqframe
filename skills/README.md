@@ -4,7 +4,7 @@
 
 To use it, copy `skills/seqframe` to `~/.claude/skills/seqframe`, or to `.claude/skills/seqframe` in a project.
 
-The Skill states the behavior of the installed package, 0.2.1, not of the v0.5 contract. No agent has been evaluated with it yet, so whether it helps is not known.
+The Skill states the behavior of the installed package, 0.3.0, not of the v0.5 contract. [One evaluation](#results) found that the Skill saves an agent work; it could not show that it makes answers more often right.
 
 ## Keeping it right
 
@@ -40,3 +40,22 @@ Give a fresh agent session the prompt and the data directory only. It must not s
 | Query executions and displays | `<task>.json.stats.json`, written by `run.py` |
 
 The Skill and the tasks have one author and cover the same patterns. A good score shows that the Skill can be applied, not that it covers what users ask.
+
+## Results
+
+2026-12-27, Claude Haiku, SeqFrame 0.2.1 (the same code as 0.3.0), 12 tasks, three sessions per task with the Skill and three without:
+
+| | With the Skill | Without |
+|---|---|---|
+| Right in the end | 36 of 36 | 36 of 36 |
+| First submitted script ran and was right | 29 of 36 | 26 of 36 |
+| First script failed on a wrong use of SeqFrame | 4 | 8 |
+| Mean tool calls per session | 8 | 13 |
+| Mean time per session | 28 s | 42 s |
+| Mean tokens per session | 56,000 | 63,000 |
+
+- The tasks are too easy for this model to separate the two on correctness: no submitted script gave a wrong answer, and 4 against 8 failures is within chance. Only the saving in calls, time and tokens is clear.
+- The other five first failures, three of them with the Skill, came from an ambiguous input path in the task text, not from SeqFrame.
+- The last three rows cover 68 sessions; usage was not kept for the first four.
+- Sessions with the Skill were told to read it, so this does not test whether its description makes an agent open it.
+- Sessions without it could inspect the installed package. They were told to stay in their own directory, but session transcripts were not available to confirm that they did.

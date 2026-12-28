@@ -33,7 +33,7 @@ print(base.sort_keys, summary.to_dicts())
 
 ## A running query cannot be interrupted
 
-In 0.2.1, Ctrl-C and "Interrupt kernel" take effect only when the query has finished ([seqframe#625](https://github.com/seqframe/seqframe/issues/625)). So:
+In 0.3.0, Ctrl-C and "Interrupt kernel" take effect only when the query has finished ([seqframe#625](https://github.com/seqframe/seqframe/issues/625)). So:
 
 - Time the query on a small slice before you run it on everything, and scale the estimate.
 - Give a tool call that runs the full query a timeout above that estimate.
