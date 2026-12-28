@@ -1,10 +1,11 @@
-"""group_ordered(...).first().count() kernel vs the DataFusion reference (issue #157).
+"""group_ordered(...).first().count() against the materialized groups (issue #157, #578).
 
 On sorted Parquet the count kernel splits the row groups into chunks, counts
 them in parallel and stitches the chunks at their first rows. These tests put
 row-group seams everywhere, with NULLs on both sides of some, and compare the
-kernel (`_inner.group_ordered_count`, which returns None instead of falling
-back to Python) with the DataFusion path, `len(group_ordered(pred).first().to_pandas())`.
+count with the materialized first rows, `len(group_ordered(pred).first().to_pandas())`.
+Every other input is counted by a plan that computes only where groups start;
+the tests at the end are about that plan.
 """
 
 from decimal import Decimal
@@ -49,7 +50,7 @@ def _reference(t: SeqFrame, pred) -> int:
     return len(t.group_ordered(pred).first().to_pandas())
 
 
-def _kernel(t: SeqFrame, pred) -> int:
+def _count(t: SeqFrame, pred) -> int:
     return t._inner.group_ordered_count(t._capture_expr(pred))
 
 
@@ -63,21 +64,20 @@ def sorted_parquet(request, tmp_path) -> SeqFrame:
 @pytest.mark.parametrize("name", PREDICATES)
 def test_parquet_count_matches_reference(sorted_parquet, name):
     pred = PREDICATES[name]
-    assert _kernel(sorted_parquet, pred) == _reference(sorted_parquet, pred)
+    assert _count(sorted_parquet, pred) == _reference(sorted_parquet, pred)
 
 
 @pytest.mark.parametrize("name", PREDICATES)
 def test_in_memory_count_matches_reference(name):
     t = SeqFrame.from_arrow(_events()).sort("i")
     pred = PREDICATES[name]
-    assert _kernel(t, pred) == _reference(t, pred)
+    assert _count(t, pred) == _reference(t, pred)
 
 
 def test_parquet_count_falls_back_for_unfused_predicate(sorted_parquet):
-    # Swapped operands have no fused form: the parallel scan declines and the
-    # kernel answers through the general linear-scan path.
+    # Swapped operands have no fused form, so the plan counts them.
     pred = lambda r: r.u.shift(1) != r.u  # noqa: E731
-    assert _kernel(sorted_parquet, pred) == _reference(sorted_parquet, pred)
+    assert _count(sorted_parquet, pred) == _reference(sorted_parquet, pred)
 
 
 # #189's repro: `x` holds a NULL, and except for "changes" these predicates
@@ -95,9 +95,8 @@ DIRECTORY_PREDICATES = {
 
 @pytest.mark.parametrize("name", DIRECTORY_PREDICATES)
 def test_parquet_directory_count_matches_reference(tmp_path, name):
-    # The direct Parquet reader opens a single file. For a directory the
-    # kernel declines and count() materializes through DataFusion; the count
-    # must be the reference's whichever path answers.
+    # The direct Parquet reader opens a single file, so a directory is
+    # counted by the plan (#287).
     events = pa.table(
         {
             "i": pa.array(range(len(NULL_X)), pa.int64()),
@@ -112,9 +111,7 @@ def test_parquet_directory_count_matches_reference(tmp_path, name):
     assert t.group_ordered(pred).first().count() == _reference(t, pred)
 
 
-# `%` and `//` in a boundary predicate (#147). The counting kernel does not
-# evaluate them (`SUPPORTED_BINARY_OPS`). count() must agree with the
-# reference whichever path answers. `x` holds a NULL, and each predicate is
+# `%` and `//` in a boundary predicate (#147). `x` holds a NULL, and each predicate is
 # paired with its group count in SQL three-valued logic, where a NULL result
 # starts a group.
 MOD_FLOORDIV_PREDICATES = {
@@ -150,8 +147,8 @@ def test_mod_and_floordiv_count_matches_reference(tmp_path, source, name):
 
 
 # Integer arithmetic DataFusion computes in fewer than 64 bits, or UInt64
-# values the kernel would read as negative: the kernel declines these, so
-# the count is the reference's (wrapping included).
+# values the kernel would read as negative: the kernel must not take these on
+# sorted Parquet, so that the count is the reference's (wrapping included).
 NARROW_ARITHMETIC = {
     "uint32_decreasing": (pa.uint32(), [5, 3, 10], lambda r: (r.v - r.v.shift(1)) > 4),
     "int32_overflow": (pa.int32(), [2**31 - 1, -(2**31), 0], lambda r: (r.v - r.v.shift(1)) > 4),
@@ -160,19 +157,23 @@ NARROW_ARITHMETIC = {
 
 
 @pytest.mark.parametrize("name", NARROW_ARITHMETIC)
-def test_kernel_declines_what_it_would_compute_differently(name):
+@pytest.mark.parametrize("source", ["memory", "parquet"])
+def test_kernel_declines_what_it_would_compute_differently(tmp_path, source, name):
     dtype, values, pred = NARROW_ARITHMETIC[name]
-    t = SeqFrame.from_arrow(
-        pa.table({"i": pa.array(range(len(values)), pa.int64()), "v": pa.array(values, dtype)})
-    ).sort("i")
-    assert _kernel(t, pred) is None
+    events = pa.table({"i": pa.array(range(len(values)), pa.int64()), "v": pa.array(values, dtype)})
+    if source == "memory":
+        t = SeqFrame.from_arrow(events).sort("i")
+    else:
+        path = str(tmp_path / "events.parquet")
+        pq.write_table(events, path, row_group_size=2)
+        t = SeqFrame.read_parquet(path).assume_sorted("i")
     assert t.group_ordered(pred).first().count() == _reference(t, pred)
 
 
 # shift() keyword arguments the kernel does not implement: it reads the
 # previous row of the whole table (no partitions) and never sees the
 # default, which the reference checks against the column (D-c on #225).
-# The kernel declines them, so count() is the reference's count or error.
+# It must not take them, so count() is the reference's count or error.
 SHIFT_KWARGS = {
     "partition_by_name": lambda r: r.x != r.x.shift(1, partition_by="g"),
     "partition_by_column": lambda r: r.x != r.x.shift(1, partition_by=r.g),
@@ -205,7 +206,6 @@ def test_kernel_declines_shift_keyword_arguments(tmp_path, source, name):
         pq.write_table(events, path, row_group_size=2)
         t = SeqFrame.read_parquet(path).assume_sorted("i")
     pred = SHIFT_KWARGS[name]
-    assert _kernel(t, pred) is None
     reference = _count_outcome(lambda: _reference(t, pred))
     assert _count_outcome(lambda: t.group_ordered(pred).first().count()) == reference
 
@@ -230,3 +230,53 @@ def test_mod_and_floordiv_count_on_uint64_above_i64_max(name):
     ).sort("i")
     assert t.group_ordered(pred).first().count() == expected
     assert _reference(t, pred) == expected
+
+
+# ---- the plan that counts everything the Parquet kernel does not (#578) ----
+
+
+def test_first_row_starts_a_group_when_its_predicate_is_false(engine_layout):
+    """The first row starts a group whatever the predicate says of it. Most
+    boundary predicates are NULL there, which starts one as well; these are
+    FALSE."""
+    t = SeqFrame.from_arrow(pa.table({"i": list(range(6)), "x": [1, 1, 2, 2, 3, 3]})).sort("i")
+    for pred, expected in [
+        (lambda r: r.x.shift(1).is_not_null() & (r.x != r.x.shift(1)), 3),
+        (lambda r: r.x.shift(1) != None, 6),  # noqa: E711
+        (lambda r: r.x.shift(1, default=1) != r.x, 3),
+        (lambda r: r.x.shift(1).is_not_null() & (r.x > 9), 1),
+    ]:
+        assert t.group_ordered(pred).first().count() == _reference(t, pred) == expected
+
+
+def test_a_key_without_a_window_counts_its_runs(engine_layout):
+    """A plain key, where NULL equals NULL, is counted by the same plan."""
+    t = SeqFrame.from_arrow(pa.table({"i": list(range(7)), "x": [1, 1, None, None, 2, 1, 1]})).sort("i")
+    for key, expected in [(lambda r: r.x, 4), (lambda r: r.x % 2, 4)]:
+        assert t.group_ordered(key).first().count() == _reference(t, key) == expected
+
+
+def test_tied_sort_keys_keep_their_order_in_the_count(engine_layout):
+    """The declared key ties over long runs, and the predicate reads another
+    column, so a count that let tied rows move would find other groups."""
+    n = 2000
+    events = pa.table({"day": [i // 1000 for i in range(n)], "x": [i // 7 for i in range(n)]})
+    pred = lambda r: r.x.shift(1) != r.x  # noqa: E731
+    t = SeqFrame.from_arrow(events).sort("day")
+    assert t.group_ordered(pred).first().count() == (n - 1) // 7 + 1
+
+
+def test_count_of_a_descending_order_with_nulls_first(engine_layout):
+    events = pa.table({"i": [3, None, 1, 2, None, 0], "x": [2, 1, 3, 2, 1, 3]})
+    t = SeqFrame.from_arrow(events).sort("i", desc=True, nulls_last=False)
+    pred = lambda r: r.x.shift(1) != r.x  # noqa: E731
+    assert t.group_ordered(pred).first().count() == _reference(t, pred) == 3
+
+
+def test_count_of_an_unloaded_or_missing_column_raises_as_the_materialized_rows_do():
+    t = SeqFrame.from_arrow(_events()).sort("i")
+    pred = lambda r: r.missing.shift(1) != r.u  # noqa: E731
+    with pytest.raises(Exception) as reference:
+        _reference(t, pred)
+    with pytest.raises(type(reference.value)):
+        t.group_ordered(pred).first().count()

@@ -253,13 +253,11 @@ class TestExecutionPaths:
         assert firsts == [1, 2, 10, 20]
 
     @pytest.mark.parametrize("pred, groups", [(_ratio, 4), (_jump, 3)], ids=["ratio", "jump"])
-    def test_count_kernel_takes_integer_division(self, pred, groups):
-        # `_inner.group_ordered_count` raises instead of falling back, so
-        # this runs the linear-scan kernel itself.
+    def test_count_takes_integer_division(self, pred, groups):
         t = SeqFrame.from_arrow(_table(GROUP_XS, [1] * len(GROUP_XS))).sort("i")
-        kernel = t._inner.group_ordered_count(t._capture_expr(pred))
+        count = t._inner.group_ordered_count(t._capture_expr(pred))
         reference = len(t.group_ordered(pred).first().to_pandas())
-        assert kernel == reference == groups
+        assert count == reference == groups
 
     def test_count_sorted_parquet(self, tmp_path):
         path = str(tmp_path / "x.parquet")

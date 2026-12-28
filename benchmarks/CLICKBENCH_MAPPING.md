@@ -172,7 +172,7 @@ WHERE starts_with(url, 'http://liver.ru/saint-peterburg')
 
 ## 五、快路径的适用条件与回退
 
-R1 是普通的 DataFusion 聚合。R2 和 R3 在满足下列条件时使用专用 Rust 内核（`src/ops/parallel_scan.rs`、`src/ops/linear_scan.rs`、`src/ops/pattern_match.rs`），直接并行读取已排序的 Parquet 文件。通用路径则先把所需列收集到内存。
+R1 是普通的 DataFusion 聚合。R2 和 R3 在满足下列条件时使用专用 Rust 内核（`src/ops/parallel_scan.rs`、`src/ops/linear_scan.rs`、`src/ops/pattern_match.rs`），直接并行读取已排序的 Parquet 文件。R2 的通用路径是一个 DataFusion 计划，R3 的通用路径则先把所需列收集到内存。
 
 ### R2：`group_ordered(cond).first().count()`
 
@@ -182,7 +182,7 @@ R1 是普通的 DataFusion 聚合。R2 和 R3 在满足下列条件时使用专�
 2. 以 `first().count()`（或 `len()` 作用于 `first()`）消费分组。对 `first()` 的其他用法会通过 DataFusion 窗口函数物化分组表。
 3. `cond` 由 `|`、`&` 组合而成，且每个叶子恰好是 `r.c != r.c.shift(1)`（`c` 是 Int32/Int64/UInt32/UInt64 或 timestamp 列），或 `(r.c - r.c.shift(1)) > N`（`c` 是 Int64 列，`N` 是整数字面量，或有限、取整数值且绝对值小于 `2**53` 的浮点字面量）。R2 的谓词正是这个形状。操作数交换（`r.c.shift(1) != r.c`）、其他比较（`>=`、`<`、`==`）、`n != 1` 的 `shift(n)`、字符串列、`is_null()` 都不在其内。
 
-条件 1 或 3 不满足时走通用线性扫描路径：按声明顺序收集谓词列和全部排序键（数据源未声明该顺序时会先排序），用中间数组求值谓词，构造三个逐行数组，再经 DataFusion 计数。该路径仍要求谓词只由列、字面量、`shift(1)`、`is_null()`、比较、算术、`&`、`|`、`~` 组成，且至少含一个 `shift(1)`，并且它在这些列类型上的计算与 DataFusion 相同：算术只限 DataFusion 以 Int64（`-` 还包括 Float64）计算的情形，因此不包括 Int32、UInt32、UInt64 和 timestamp 列，DataFusion 对它们的差值按 32 位计算、超出内核的 `i64` 范围，或得到无法与数字比较的时长。其他谓词物化分组表后计数，包括浮点 `N` 与整数列比较、而谓词并非全由条件 3 的叶子组成的情形（只有那个求值器把取整数值的浮点数读作整数），以及 `None` 字面量；线性扫描路径在收集数据之前就拒绝它们。传给 `read_parquet` 的目录（内核无法读取）也不走线性扫描路径，而是物化分组表。
+条件 1 或 3 不满足时，由一个 DataFusion 计划计数：用一个窗口算出谓词和每行在声明顺序中的位置，再数出开始新分组的行。它接受任意分组表达式和任意数据源（包括目录），只读取谓词和声明顺序涉及的列，也不会把它们收集到内存。它单线程执行，而内核会用满所有线程，因此符合内核形状的查询仍然快得多。
 
 ### R3：`search_pattern_count(*steps, partition_by=col)`
 

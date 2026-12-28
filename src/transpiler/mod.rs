@@ -202,7 +202,7 @@ pub(crate) fn require_on<T>(on: Option<T>, func: &str) -> Result<T, String> {
 }
 
 /// [`require_on`] as a transpilation error, for the lowering functions.
-/// The evaluators of `search_pattern` and the linear scan keep the message.
+/// The evaluator of `search_pattern` keeps the message.
 pub(crate) fn receiver<T>(on: Option<T>, func: &str) -> Result<T, SeqFrameError> {
     require_on(on, func).map_err(SeqFrameError::Transpile)
 }

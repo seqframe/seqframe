@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- `group_ordered(...).first().count()` counts through a plan that computes only where each group starts, for every input the sorted-Parquet kernel does not take (#578). It replaces an evaluator that collected the predicate's columns and every sort key, and, for the predicates and sources that evaluator declined, the full grouping of the table. Counts are the same. Peak memory is lower, and the predicates and sources that used to materialize the groups, a Parquet directory included, are faster; the ones the evaluator took are slower (`docs/BENCHMARK.md` has the measurement). A Parquet file declared sorted with `assume_sorted` and the predicate shapes listed there keep the kernel. The message of an error raised while counting now starts with `Failed to count rows`, as `count()` words it elsewhere; the exception classes are unchanged.
+
 ## 0.3.0 Public Preview
 
 The package's code is the same as in 0.2.1; only the version and the documentation changed. This release is the Public Preview: the current API with its [known limitations](docs/reference/limitations.md) written down. The v0.5 API will break it without compatibility shims (contract §1.4).
