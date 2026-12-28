@@ -4,7 +4,7 @@ Issue #434 (EPIC #433) asks for a reproducible baseline of what CI costs
 and where its time goes, before anything is changed to make it faster, so
 that each later change can be compared against numbers rather than
 impressions. This page records how that baseline is collected, what was
-measured for it so far, what was not, and the targets proposed against it.
+measured for it so far, what was not, and the targets set for it.
 
 ## Status: what this baseline holds and what it does not
 
@@ -489,9 +489,22 @@ AGENTS.md gives 34–38 min for a serial run and about 11 min with `-n 8`
 suggests the suite has grown since, but one run on a shared machine does
 not show by how much.
 
-## Proposed targets
+## Targets
 
-These are proposals for #433 to adopt or change, not measurements. Their
+The [owner's decisions of 2026-12-28 on #433](https://github.com/seqframe/seqframe/issues/433#issuecomment-8145565256)
+set two absolute targets for a successful pull-request run of `ci.yml`:
+
+- Wall time, P95: at most 20 minutes, queue included.
+- Runner minutes: no increase over the 20–29 minutes that the 10 latest
+  such runs had used by then. Their wall time was 11–15 minutes.
+
+The coverage target below is unchanged. The feedback and cache targets were
+not discussed and stay proposals.
+
+### The relative targets first proposed
+
+The proposals below came before the suite ran in parallel (#472). The two
+targets above replace those for wall time and runner minutes. The proposals'
 numbers are relative because the collected baseline holds one `main` run
 and three pull-request runs of the current matrix (see
 [Limitations of this collection](#limitations-of-this-collection)); each

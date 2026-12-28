@@ -228,8 +228,9 @@ python tools/ci_report.py trend summaries/ --current summaries/RUN_ID/run.json -
 
 ## Ownership and refresh policy
 
-What follows is proposed by this change for #433's owner to confirm or
-amend; nothing here was decided elsewhere.
+#445 proposed this policy, and the
+[owner's decisions of 2026-12-28 on #433](https://github.com/seqframe/seqframe/issues/433#issuecomment-8145565256)
+confirmed it unchanged.
 
 - **Owner.** The owner of EPIC #433 owns the report: the rule's numbers,
   this page, and whether a flag needs action. A PR that adds, removes or
