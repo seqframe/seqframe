@@ -49,7 +49,7 @@ Every evaluation ran three sessions per task with the Skill and three without. T
 
 ### One attempt, tasks 13 to 30
 
-2026-12-28, SeqFrame 0.3.0, with the Skill before three explanations that these failures led to: where to import `concat_ws`, the type names `cast` takes, and `is None` in a function that a lambda calls. They have not been evaluated. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
+2026-12-28, SeqFrame 0.3.0, with the Skill before three explanations that these failures led to: where to import `concat_ws`, the type names `cast` takes, and `is None` in a function that a lambda calls. What a `right` or `full` join does with its key was added too. None of this has been evaluated. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
 
 Each cell gives the sessions with the Skill, then those without. Calls, time and tokens are medians per session.
 

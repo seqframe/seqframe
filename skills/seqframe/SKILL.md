@@ -10,7 +10,7 @@ SeqFrame is a lazy table library in which row order is part of the query. It loo
 ## The shape of a query
 
 ```python
-from seqframe import SeqFrame, count_if, if_else, row_number, when
+from seqframe import SeqFrame, coalesce, count_if, if_else, row_number, when
 
 prices = SeqFrame.from_dict({
     "symbol": ["A", "A", "A", "A", "B", "B", "B"],
@@ -65,10 +65,10 @@ Check every query against this list before you report a result.
 | `.over(partition_by=["a", "b"], order_by=["x", "y"])` | one column each. For several order columns, `t.sort("a", "x", "y")` and leave `order_by` out: the window follows the declared order |
 | `concat_ws` from `seqframe` | `from seqframe.expr import concat_ws`, then `concat_ws("-", r.a, r.b)`. It skips NULLs |
 | `cast(int)`, `cast(float)`, `cast("int")`, `cast("float")` | a type name in quotes: `cast("int64")`, `cast("float64")`, `cast("string")`, `cast("bool")`, `cast("date")`. There is no cast to a timestamp |
-| `is None` in a function that a lambda calls, even on a plain Python argument | `r.x.is_null()` for a column. Test a Python value before you write the lambda, see below |
+| `is None` or `is not None` in a `def` function that a lambda calls or that you pass to `derive` or `filter`, even on a plain Python value | `r.x.is_null()` for a column. Test a Python value before you write the lambda, see below |
 | `pct_change(partition_by=...)` | `r.x / r.x.shift(1, partition_by=...) - 1` |
 
-SeqFrame reads the source of every function a lambda calls and refuses `is None` in it. When a function takes an optional argument, let it return the lambda, and test the argument outside:
+SeqFrame inspects these functions and refuses both tests wherever they stand in them. When a function takes an optional argument, let it return the lambda, and test the argument outside:
 
 ```python
 from seqframe.expr import concat_ws
@@ -132,7 +132,7 @@ print(prices.agg(n=lambda g: g.count(), high=lambda g: g.close.max(), above_20=l
 [{'n': 7, 'high': 55.0, 'above_20': 3}]
 ```
 
-**Joins.** The key named in `on` appears once in the result. Any other column that both tables have arrives a second time as `<name>_right`, and `asof_join` keeps the right table's `by` and `on` columns that way too. A later join that would create the same name again raises "Join suffix collision". So take only the columns you need from the right table, rename those that clash, and drop the `_right` copies before the next join. `how` is `inner`, `left`, `right` or `full`.
+**Joins.** After an `inner` or `left` join the key named in `on` appears once. After a `right` or `full` join it appears twice, and a row found only in the right table has its key in `<key>_right` and NULL in `<key>`. Any other column that both tables have arrives a second time as `<name>_right`, and `asof_join` keeps the right table's `by` and `on` columns that way too. A later join that would create the same name again raises "Join suffix collision". So take only the columns you need from the right table, rename those that clash, and drop the `_right` copies before the next join.
 
 ```python
 trades = SeqFrame.from_dict({"id": [1, 2], "symbol": ["A", "B"], "day": [3, 2]})
@@ -150,6 +150,24 @@ print(full.to_dicts())
 ```text
 ['id', 'symbol', 'day', 'symbol_right', 'day_right', 'close']
 [{'id': 1, 'symbol': 'A', 'day': 3, 'close': 8.0, 'name': 'Alpha'}, {'id': 2, 'symbol': 'B', 'day': 2, 'close': 55.0, 'name': 'Beta'}]
+```
+
+After a `full` join, build one key from the two before you drop the copy:
+
+```python
+sectors = SeqFrame.from_dict({"symbol": ["B", "C"], "sector": ["Tech", "Energy"]})
+both = (
+    names.select("symbol", "name")
+    .join(sectors, on="symbol", how="full")
+    .derive(key=lambda r: coalesce(r.symbol, r.symbol_right))
+    .drop("symbol", "symbol_right")
+    .sort("key")
+)
+print(both.to_dicts())
+```
+
+```text
+[{'name': 'Alpha', 'sector': None, 'key': 'A'}, {'name': 'Beta', 'sector': 'Tech', 'key': 'B'}, {'name': None, 'sector': 'Energy', 'key': 'C'}]
 ```
 
 **Runs.** Number the runs with a flag and a running sum, then aggregate each one.
