@@ -7,8 +7,12 @@ and single codegen unit cost and buy, against thin LTO, more codegen units
 and a build with no LTO at all: cold and warm build time, the build's
 memory, the wheel's size and LTSeq's runtime, with repeated trials and the
 same tests on every build. It is a measurement spike. `[profile.release]`
-and the release workflows are unchanged, and changing the shipped profile
-is the owner's decision.
+and the release workflows are unchanged.
+
+**Decided on 2026-12-28: the shipped profile stays fat LTO with one codegen
+unit.** Releases are rare, so the time thin LTO saves is small, while its
+slower runtime would reach every user. The [owner's decisions of 2026-12-28 on #433](https://github.com/seqframe/seqframe/issues/433#issuecomment-8145565256)
+name the case for looking again: a release build that runs out of memory.
 
 In short, on one 8-CPU x86-64 Linux machine:
 
@@ -256,7 +260,7 @@ The release workflow's own gates, the Quickstart in a clean virtual
 environment and the suite on Python 3.13, 3.14 and 3.15 on every
 platform, were not run.
 
-## For the owner
+## If the decision is reopened
 
 Nothing was changed. If the build's time or memory is worth 3% of runtime
 on these benchmarks, `thin-cgu1` is the profile to try:
