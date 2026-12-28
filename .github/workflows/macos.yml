@@ -29,15 +29,17 @@ permissions:
 
 jobs:
   new-commits:
-    # The daily run stops here when this workflow already ran on main's latest
-    # commit, whatever started that run and whether it passed: a failure is
-    # re-run by hand, not every day. A cancelled run does not count. Asking for
-    # the commit rather than for the last 24 hours' merges loses none when
-    # GitHub delays or drops a scheduled run.
+    # The daily run stops here when this workflow already finished on main's
+    # latest commit, whatever started that run and whether it passed: a failure
+    # is re-run by hand, not every day. A cancelled run does not count, nor does
+    # one still queued or running, which may yet be cancelled. Asking for the
+    # commit rather than for the last 24 hours' merges loses none when GitHub
+    # delays or drops a scheduled run.
     #
-    # Tags and manual runs skip this job. The jobs below run unless it said
-    # `false`, so they also run when it failed.
-    if: github.event_name == 'schedule'
+    # Tags, manual runs and re-runs skip this job. The jobs below run unless it
+    # said `false`, so they also run when it failed. A re-run keeps the
+    # `schedule` event, and would find the next day's run, which stopped here.
+    if: github.event_name == 'schedule' && github.run_attempt == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -51,10 +53,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           earlier="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
-            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and .conclusion != \"cancelled\")] | length")"
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\")] | length")"
           if [ "$earlier" -eq 0 ]; then run=true; else run=false; fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "$GITHUB_SHA: $earlier earlier run(s), run the suite: $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$GITHUB_SHA: $earlier finished earlier run(s), run the suite: $run" | tee -a "$GITHUB_STEP_SUMMARY"
 
   linux:
     needs: [new-commits]

@@ -111,14 +111,25 @@ would now merge with it. Such a failure is found by the next daily run, among
 the commits merged since the one before it, or sooner by a manual run.
 
 **The daily run.** It starts at 11:17 UTC on `main`'s latest commit. Its
-`new-commits` job skips the suite when `macos.yml` already ran on that
-commit, whatever started that run and whether it passed; only a cancelled run
-does not count. So a failure is reported once and re-run by hand, and a
-commit tested by hand or by its tag is not tested again. The job asks about
-the commit and not about the last 24 hours because GitHub can delay or drop a
+`new-commits` job skips the suite when `macos.yml` already finished on that
+commit, whatever started that run and whether it passed; a cancelled run does
+not count. So a failure is reported once and re-run by hand, and a commit
+tested by hand or by its tag is not tested again. The job asks about the
+commit and not about the last 24 hours because GitHub can delay or drop a
 scheduled run, and a time window would then miss merges. If the job itself
 fails, the suite runs. GitHub disables the schedule of a public repository
 after 60 days without activity in it.
+
+A run still queued or in progress does not count either, so a commit is
+tested twice when a tag or manual run overlaps the daily one. If it counted
+and was then cancelled, the daily run that had skipped for it would count from
+the next day on, and the commit would never be tested. Waiting for the other
+run would avoid the second suite, but hold a runner for as long as that run
+takes, for an overlap that should be rare.
+
+Only a run's first attempt asks. A re-run is someone's request to test the
+commit, and it would otherwise find the next day's run, which skipped the
+suite because of the very failure being retried, and pass without testing.
 
 Any commit counts as new, documentation included. This run is no gate, so
 skipping documentation would risk little, but it would also save almost

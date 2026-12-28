@@ -96,10 +96,10 @@ def test_the_skip_comparison_runs_when_a_suite_job_failed():
 
 
 def test_only_a_daily_run_without_new_commits_skips_the_macos_suite():
-    # new-commits is skipped on a tag and a manual run, and has no output
-    # when it fails; `!cancelled()` and the comparison with 'false' run the
-    # suite in both cases.
-    assert MACOS["new-commits"]["if"] == "github.event_name == 'schedule'"
+    # new-commits is skipped on a tag, a manual run and a re-run, and has no
+    # output when it fails; `!cancelled()` and the comparison with 'false' run
+    # the suite in each case. test_ci_macos_daily.py runs the check itself.
+    assert MACOS["new-commits"]["if"] == "github.event_name == 'schedule' && github.run_attempt == '1'"
     for job in ("linux", "macos", "platform-skips"):
         assert "new-commits" in MACOS[job]["needs"]
         assert MACOS[job]["if"] == "${{ !cancelled() && needs.new-commits.outputs.run != 'false' }}"
