@@ -85,7 +85,7 @@
   "traps": {"zero-missing": "combinations in which nobody ordered are left out", "june-used": "the incomplete month is reported"}},
  {"id": "22-fifo-cost", "files": ["receipts", "issues"], "key": ["item", "month"],
   "columns": ["item", "month", "units", "cost"],
-  "prompt": "receipts.parquet has goods received per item with quantity and unit cost, and issues.parquet has goods taken out, both with a running number n that gives the order over both files. Goods leave the stock first in, first out: an issue takes the oldest units still there, and may take units from several receipts. There is always enough stock. For each item and month of issue report the units issued and what they cost.",
+  "prompt": "receipts.parquet has goods received per item with quantity and unit cost, and issues.parquet has goods taken out, both with a running number n that gives the order over both files. Goods leave the stock first in, first out: an issue takes the oldest units still there, and may take units from several receipts. There is always enough stock. For each item and month of issue report the units issued and what they cost. Write the month as text, such as 2026-01.",
   "traps": {"latest-cost": "all units of an issue get the cost of the oldest receipt still in stock"}},
  {"id": "23-paid-streak", "files": ["charges"], "key": ["member"],
   "columns": ["member", "longest", "longest_from", "current"],
