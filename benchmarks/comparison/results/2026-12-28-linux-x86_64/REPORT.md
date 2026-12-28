@@ -1,41 +1,35 @@
-# SeqFrame 0.3.0 against DuckDB, pandas and Polars, 2026-12-28
+# Measurements of SeqFrame 0.3.0, DuckDB, pandas and Polars, 2026-12-28
 
 Four workloads on one Linux x86-64 machine, with the wheel PyPI serves. Every
 finished run returned DuckDB's answer. The raw samples are in [`run.json`](run.json); the
 [harness README](../../README.md) says how each number is taken.
 
-## What it shows
+**Not for publication.** Nobody outside the project has reviewed the engines' formulations, which #331 requires before a comparative claim is published. The tables are measurements for that review. Do not quote them as a comparison of the engines.
 
-- **Counting sessions, in the one shape SeqFrame has a kernel for, SeqFrame is as fast as the
-  fastest engine measured.** It took 0.60 s for 100 million rows, the same as
-  Polars' streaming engine, against 1.99 s for DuckDB's faster formulation and 4.05 s
-  for its usual one. It also held less memory than Polars.
-- **One step outside that shape costs 19 times as much.** Writing
-  `r.userid.shift(1) != r.userid` instead of `r.userid != r.userid.shift(1)`
-  gave the same count in 11.6 s, slower than every other engine, with 7.8 GiB
-  in place of 0.45.
-- **The funnel kernel is not faster than DuckDB.** SeqFrame, pandas and both DuckDB
-  formulations took between 9.2 and 9.7 s, and Polars 3.4 s. SeqFrame held 10 GiB
-  for it, DuckDB 1.4 to 3.5.
-- **Without a kernel SeqFrame is the slowest.** For a lag and a rolling mean per key it took
-  1.97 s: 4.8 times Polars, 1.9 times DuckDB and 1.3 times pandas.
-- **On the control, DuckDB leads by less than the run can resolve** when
-  SeqFrame's counts are collected before they are sorted. Written lazily, the
-  same query took SeqFrame 2.5 times as long.
+## Status
 
-So this run supports a claim about one query shape, not about ordered queries
-in general, and none of a general lead over DuckDB or Polars. The formulations
-have not been reviewed by anyone outside the project, which #331 asks for
-before a claim is published.
+The review of the formulations has not taken place; it needs the maintainers to find a
+reviewer. Until it is written down in `REVIEW.md` here, this report draws no conclusion
+between engines. [What the review needs](../../README.md#publishing-a-run) is in the harness README.
 
 ## How far to trust a difference
 
-The same cell gave medians up to 1.4 times apart in its three processes
-(DuckDB's `group-by`: 6.85, 8.13 and 9.38 s), although each process was steady in
-itself. Read a relative time below about 1.4 as no difference shown, unless the
-ranges stay apart, as SeqFrame's and pandas' do for the lag and rolling mean. The
-machine is a container that shares its host, which may explain it; the run
-does not say.
+Of the 21 cells that finished, 16 gave medians within 2 % of each other in their
+three processes and pandas' `groupby` within 6 %. The others:
+
+- SeqFrame's session kernel gave 0.43, 0.50 and 0.52 s, and Polars' in-memory lag and
+  rolling mean 0.45, 0.45 and 0.53 s.
+- SeqFrame's lazy control (†) was disturbed in all three attempts of its first process.
+  The two undisturbed processes gave 21.2 and 22.5 s.
+- pandas' first funnel process read 4.7 GB from the disks and took up to 36 s a run. The
+  other two gave 7.6 and 7.5 s.
+
+Runs differ by more than processes do. An earlier run on the same day gave medians up to 1.33
+times these for DuckDB, Polars and pandas cells, whose queries and settings were the same. The
+machine is a container that shares its host, which may explain it; the runs do not say.
+
+That earlier run is superseded: its harness did not apply SeqFrame's partition pin. It is in the
+history of this file, at `74e3054`.
 
 <!-- tables of run.json: begin (report.py --into writes them) -->
 
@@ -43,58 +37,59 @@ does not say.
 
 How many sessions are there, when a gap of more than 30 minutes starts a new one? 99,997,497 rows.
 
-| Engine | Formulation | Median (s) | Min–max (s) | Relative time | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
-|---|---|--:|--:|--:|--:|--:|--:|
-| Polars | streaming | 0.600 | 0.527–0.662 | 1.00 | 4.44 | 0.69 | 0.71 |
-| SeqFrame | kernel | 0.603 | 0.511–0.660 | 1.00 | 4.00 | 0.47 | 0.45 |
-| pandas | numpy | 1.284 | 0.948–1.357 | 2.14 | 5.99 | 5.28 | 5.28 |
-| Polars | in-memory | 1.531 | 1.257–1.654 | 2.55 | 4.47 | 3.27 | 3.37 |
-| DuckDB | file-order | 1.989 | 1.801–2.251 | 3.31 | 3.45 | 0.28 | 0.27 |
-| DuckDB | partitioned | 4.051 | 3.649–4.564 | 6.75 | 26.40 | 2.09 | 2.09 |
-| SeqFrame | general | 11.550 | 10.875–12.944 | 19.24 | 12.76 | 7.77 | 7.78 |
+| Engine | Formulation | Median (s) | Min–max (s) | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
+|---|---|--:|--:|--:|--:|--:|
+| SeqFrame | kernel | 0.499 | 0.422–0.531 | 3.03 | 0.47 | 0.45 |
+| SeqFrame | general | 10.669 | 10.498–10.798 | 11.80 | 7.80 | 7.79 |
+| DuckDB | partitioned | 3.437 | 3.374–3.499 | 22.56 | 2.10 | 2.09 |
+| DuckDB | file-order | 1.714 | 1.685–1.738 | 2.84 | 0.29 | 0.27 |
+| Polars | in-memory | 1.446 | 1.192–1.509 | 4.33 | 3.32 | 3.36 |
+| Polars | streaming | 0.527 | 0.495–0.536 | 4.00 | 0.70 | 0.71 |
+| pandas | numpy | 0.964 | 0.929–1.006 | 4.62 | 5.27 | 5.28 |
 
 ### Three-step funnel
 
 How often does a user open three given kinds of page in consecutive events? 99,997,497 rows.
 
-| Engine | Formulation | Median (s) | Min–max (s) | Relative time | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
-|---|---|--:|--:|--:|--:|--:|--:|
-| Polars | streaming | 3.379 | 3.028–3.589 | 1.00 | 25.93 | 5.92 | 6.38 |
-| Polars | in-memory | 5.447 | 4.878–5.931 | 1.61 | 21.53 | 12.09 | 12.20 |
-| SeqFrame | kernel | 9.206 | 8.412–11.330 | 2.72 | 70.90 | 10.13 | 10.25 |
-| pandas | numpy | 9.340 | 8.583–23.609 | 2.76 | 38.21 | 14.41 | 14.52 |
-| DuckDB | partitioned | 9.407 | 8.875–12.210 | 2.78 | 66.62 | 3.40 | 3.46 |
-| DuckDB | file-order | 9.654 | 9.116–10.392 | 2.86 | 12.50 | 1.12 | 1.37 |
+| Engine | Formulation | Median (s) | Min–max (s) | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
+|---|---|--:|--:|--:|--:|--:|
+| SeqFrame | kernel | 8.379 | 8.315–8.470 | 63.22 | 10.22 | 10.50 |
+| DuckDB | partitioned | 7.773 | 7.706–10.314 | 55.37 | 3.43 | 3.42 |
+| DuckDB | file-order | 9.153 | 9.009–9.333 | 11.61 | 1.17 | 1.64 |
+| Polars | in-memory | 4.925 | 4.872–4.988 | 19.43 | 12.14 | 12.22 |
+| Polars | streaming | 3.046 | 3.027–3.071 | 23.38 | 6.35 | 6.55 |
+| pandas | numpy | 7.679 | 7.281–35.887 | 27.61 | 14.40 | 14.48 |
 
 ### Per-key lag and rolling mean
 
 Each row's previous value and its mean over 16 rows, per key, as a table in memory. 20,000,000 rows.
 
-| Engine | Formulation | Median (s) | Min–max (s) | Relative time | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
-|---|---|--:|--:|--:|--:|--:|--:|
-| Polars | streaming | 0.408 | 0.345–0.437 | 1.00 | 2.85 | 1.89 | 1.96 |
-| Polars | in-memory | 0.582 | 0.462–0.736 | 1.43 | 1.88 | 1.67 | 1.67 |
-| DuckDB | partitioned | 1.047 | 0.954–1.210 | 2.56 | 6.98 | 1.27 | 1.22 |
-| pandas | groupby | 1.511 | 1.416–1.703 | 3.70 | 2.03 | 2.73 | 2.69 |
-| SeqFrame | windows | 1.967 | 1.784–2.375 | 4.82 | 12.74 | 1.82 | 1.80 |
+| Engine | Formulation | Median (s) | Min–max (s) | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
+|---|---|--:|--:|--:|--:|--:|
+| SeqFrame | windows | 1.812 | 1.767–1.847 | 11.63 | 1.85 | 1.83 |
+| DuckDB | partitioned | 0.959 | 0.943–0.989 | 6.47 | 1.29 | 1.29 |
+| Polars | in-memory | 0.502 | 0.376–0.610 | 1.62 | 1.68 | 1.74 |
+| Polars | streaming | 0.325 | 0.316–0.369 | 2.39 | 1.90 | 2.01 |
+| pandas | groupby | 1.428 | 1.347–1.489 | 1.89 | 2.73 | 2.69 |
 
 ### Top 10 URLs (control)
 
 Which ten URLs have the most events? No order is involved. 99,997,497 rows.
 
-| Engine | Formulation | Median (s) | Min–max (s) | Relative time | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
-|---|---|--:|--:|--:|--:|--:|--:|
-| DuckDB | group-by | 8.131 | 6.778–9.951 | 1.00 | 59.04 | 8.61 | 8.58 |
-| SeqFrame | collected | 9.386 | 8.626–9.771 | 1.15 | 66.09 | 8.83 | 8.90 |
-| SeqFrame | lazy | 23.684 | 21.149–26.685 | 2.91 | 23.65 | 8.58 | 11.37 |
-| Polars | in-memory | stopped: over the memory limit | | | | | 15.65 |
-| Polars | streaming | stopped: over the memory limit | | | | | 15.68 |
-| pandas | value-counts | stopped: over the memory limit | | | | | 15.61 |
+| Engine | Formulation | Median (s) | Min–max (s) | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |
+|---|---|--:|--:|--:|--:|--:|
+| SeqFrame | lazy † | 22.451 | 21.069–32.570 | 22.40 | 11.37 | 14.93 |
+| SeqFrame | collected | 7.818 | 7.758–7.955 | 55.47 | 8.72 | 8.72 |
+| DuckDB | group-by | 6.796 | 6.707–6.841 | 47.76 | 8.56 | 8.54 |
+| Polars | in-memory | stopped: over the memory limit | | | | 15.64 |
+| Polars | streaming | stopped: over the memory limit | | | | 15.63 |
+| pandas | value-counts | stopped: over the memory limit | | | | 15.63 |
+
+† Other processes were busy in every attempt of at least one of its processes.
 
 <!-- tables of run.json: end -->
 
-"Relative time" is the median over the fastest median of the table. The
-formulations are the functions in [`cells.py`](../../cells.py).
+The rows are in the order of [`cells.py`](../../cells.py), whose functions are the formulations.
 
 ## Set-up
 
@@ -107,7 +102,7 @@ formulations are the functions in [`cells.py`](../../cells.py).
 | Python | 3.13.18 |
 | SeqFrame | 0.3.0, the `manylinux_2_28_x86_64` wheel on PyPI, built from `0d6b493` (tag `v0.3.0`) as its provenance on PyPI states |
 | Others | DuckDB 2.0.1, Polars 2.2.0, pandas 3.1.2, pyarrow 26.0.1, NumPy 2.5.5 |
-| Threads | 8 for every engine |
+| Threads | 8 for every engine; for SeqFrame 8 partitions and 8 rayon workers, batches of 16,384 rows |
 | Runs | 3 processes per cell, each with 1 warm-up and 5 timed runs |
 
 | Input | Rows | Row groups | SHA-256 |
@@ -116,12 +111,12 @@ formulations are the functions in [`cells.py`](../../cells.py).
 | Synthetic series, sorted by `key`, `ts`; 2,000 rows per key, Snappy, 0.1 GB | 20,000,000 | 20 | `f20f221279a5877d03ef97db003a565d58ecf53e829e07991693bd7dc87f4512` |
 
 Both files passed the order check, row-group seams included. The times are
-warm: 291 of the 315 timed runs read nothing from the disks. What the others
-read is in `run.json` as `read_bytes`: 1.4 GB in pandas' first funnel run, and up to
-0.4 GB in ten of the 15 runs of DuckDB's `partitioned` funnel, whose median may
+warm: 296 of the 315 timed runs read nothing from the disks. What the others
+read is in `run.json` as `read_bytes`: up to 2.5 GB in a run of pandas' first funnel process, and up to
+0.6 GB in ten of the 15 runs of DuckDB's `partitioned` funnel, whose median may
 be a little high for it.
 
-To repeat it, with the harness at `f72db8c`:
+To repeat it, with the harness at `3f03916`:
 
 ```bash
 uv run --group bench python benchmarks/prepare_data.py
@@ -148,6 +143,10 @@ The sorted file's digest depends on the DuckDB version that writes it (2.0.1 her
 
 **Of the comparison.**
 
+- Nobody outside the project has reviewed the formulations. One of them may not be the best its
+  engine offers.
+- The session kernel reads batches of 16,384 rows here and 65,536 in a table created without
+  the partition pin. Single runs of five trials each showed no slowdown from the pin's size.
 - One machine, one data set and one synthetic series. macOS on arm64 was not measured.
 - Three cells of the control were stopped at the memory limit, so the table says nothing about
   the speed of Polars and pandas there. With more memory they would finish.
@@ -162,16 +161,20 @@ The sorted file's digest depends on the DuckDB version that writes it (2.0.1 her
 
 ## What the run found in SeqFrame
 
-Three costs that are not inherent in the workloads, for issues of their own:
+These compare SeqFrame only with itself. Four costs are not inherent in the workloads, for issues
+of their own:
 
+- **One step outside the session kernel's shape costs 21 times as much.** Writing
+  `r.userid.shift(1) != r.userid` instead of `r.userid != r.userid.shift(1)`
+  gave the same count in 10.7 s in place of 0.50, with 7.8 GiB in place of 0.45.
 - **The funnel kernel keeps the whole file's columns in memory.** For each row
   group it keeps the last rows, to match across the seam, as a slice, and an
   Arrow slice keeps the buffers it was cut from
   (`read_match_and_extract_boundary` in `src/ops/parallel_scan.rs`, whose comment says that
-  the row group is freed). The 10 GiB are about the size of `url` and `userid` uncompressed.
+  the row group is freed). The 10 GiB it held are about the size of `url` and `userid` uncompressed.
 - **It also parses the file's footer once per row group**, 814 times for 105 columns. On
   a copy with only four columns and as many row groups the same call took 3.6 s
-  in place of 8.4. That was a single process and pyarrow wrote the copy, so it is an
+  in place of 8.4. That was a single process, before this run, and pyarrow wrote the copy, so it is an
   indication of the cost, not a measurement of it.
-- **A lazy sort keeps the aggregation below it on one thread.** The lazy control used 24 s
-  of CPU in 24 s, the collected one 66 s in 9.4.
+- **A lazy sort keeps the aggregation below it on one thread.** The lazy control used 22 s
+  of CPU in 22 s, the collected one 55 s in 7.8.
