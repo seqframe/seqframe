@@ -196,16 +196,19 @@ def wait_until_quiet(patience: float) -> float:
     return time.monotonic() - start
 
 
-def measure(python: Path, request: dict[str, Any], limit: int, timeout: float, patience: float) -> dict[str, Any]:
+def measure(
+    python: Path, request: dict[str, Any], limit: int, timeout: float, patience: float, attempts: int
+) -> dict[str, Any]:
     """Measure a cell on a quiet machine, again if others were busy meanwhile. Every attempt is kept."""
     discarded: list[dict[str, Any]] = []
     while True:
-        wait_until_quiet(patience)
+        if attempts > 1:
+            wait_until_quiet(patience)
         response = run_worker(python, request, limit, timeout)
         others = other_cores(response)
         response["other_cores"] = others
         response["contended"] = others is not None and others > CONTENDED_CORES
-        if not response["contended"] or len(discarded) + 1 >= ATTEMPTS:
+        if not response["contended"] or len(discarded) + 1 >= attempts:
             return {**response, "contended_attempts": discarded}
         discarded.append(response)
 
@@ -315,7 +318,7 @@ def compare(args: argparse.Namespace) -> int:
             earlier = record["cells"][cell]
             if earlier and earlier[-1]["status"] != "measured":
                 continue  # It failed for a reason of its own; it would again.
-            response = measure(python, request(cell, args.warmups, args.trials), limit, args.timeout, args.patience)
+            response = measure(python, request(cell, args.warmups, args.trials), limit, args.timeout, args.patience, 1 if args.smoke else ATTEMPTS)
             earlier.append(response)
             expected = record["references"][cells.CELLS[cell].workload]["answer"]
             attempts = [*response["contended_attempts"], response]
@@ -353,7 +356,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--timeout", type=float, default=900, help="seconds one process may take (default: 900)")
     parser.add_argument("--patience", type=float, default=1800, help="seconds to wait before each process for other processes to finish (default: 1800)")
     parser.add_argument("--only", metavar="REGEX", help="measure only the cells whose workload/engine/variant matches")
-    parser.add_argument("--smoke", action="store_true", help="allow fewer trials and mark the run as no evidence")
+    parser.add_argument("--smoke", action="store_true", help="allow fewer trials, ignore other processes and mark the run as no evidence")
     parser.add_argument("--cache", type=Path, default=Path.home() / ".cache" / "seqframe-comparison", help="where the environment is kept")
     args = parser.parse_args(argv)
     if min(args.rounds, args.trials, args.threads, args.series_rows) < 1 or args.warmups < 0:

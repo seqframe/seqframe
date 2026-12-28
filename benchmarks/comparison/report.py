@@ -23,7 +23,7 @@ from comparison import cells  # noqa: E402  (path set above)
 BEGIN = "<!-- tables of run.json: begin (report.py --into writes them) -->"
 END = "<!-- tables of run.json: end -->"
 NAMES = {"seqframe": "SeqFrame", "duckdb": "DuckDB", "polars": "Polars", "pandas": "pandas"}
-OUTCOMES = {"memory_limit": "stopped: out of memory", "timeout": "stopped: too slow", "error": "failed"}
+OUTCOMES = {"memory_limit": "stopped: over the memory limit", "timeout": "stopped: over the time limit", "error": "failed"}
 
 
 def summarize(processes: list[dict[str, Any]]) -> dict[str, Any] | None:

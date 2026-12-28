@@ -239,7 +239,7 @@ def test_a_cell_over_the_memory_limit_is_reported_and_not_repeated(controller):
 
     status, _, out = controller(worker)
     assert (status, asked["sessions/pandas/numpy"]) == (0, 1)
-    assert "| pandas | numpy | stopped: out of memory | | | | | 8.00 |" in (out / "tables.md").read_text()
+    assert "| pandas | numpy | stopped: over the memory limit | | | | | 8.00 |" in (out / "tables.md").read_text()
 
 
 def test_a_real_comparison_needs_five_trials_and_a_new_directory(tmp_path, capsys):

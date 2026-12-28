@@ -299,11 +299,9 @@ kernel matches each Parquet row group independently and stitches matches that
 cross row-group boundaries. It runs only when all of these hold:
 
 1. The table comes straight from `read_parquet(...)` on a single file +
-   `assume_sorted(...)`, as in Round 2. A directory currently raises instead
-   of falling back (#217).
+   `assume_sorted(...)`, as in Round 2. A directory takes the general path.
 2. `partition_by` is given, and the partition column is Int32, Int64, UInt32,
-   or UInt64. A string partition column currently raises instead of falling
-   back (#211).
+   or UInt64. A string partition column takes the general path.
 
 Inside the kernel, steps that are all `r.c.s.starts_with("literal")` on one
 string column scan the raw strings with a prefix loop. This depends on the

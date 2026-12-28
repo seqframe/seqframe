@@ -15,7 +15,7 @@ python benchmarks/comparison/run.py --out /tmp/comparison
 `run.py` needs uv and Python 3.13 or later, and nothing installed. It makes its own
 environment from `requirements.txt`, where every wheel is pinned by its
 SHA-256, and generates the synthetic series. It writes `run.json`, with every
-raw sample, and `tables.md`. To try the harness itself in about a minute:
+raw sample, and `tables.md`. To try the harness itself in under a minute:
 
 ```bash
 python benchmarks/comparison/run.py --smoke --rounds 1 --trials 1 --series-rows 200000 \
