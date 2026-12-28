@@ -36,7 +36,7 @@ not in the harness:
 | Sessionization | `kernel`: the shape a dedicated kernel counts; `general`: the same question with one comparison's operands swapped, which leaves the kernel | `partitioned`: `lag` over `PARTITION BY userid ORDER BY eventtime`; `file-order`: `lag` over `()` | in-memory and streaming engine | NumPy on two columns |
 | Three-step funnel | `kernel`: `search_pattern_count` | `partitioned` and `file-order`, with `lead` over flags | in-memory and streaming | `str.startswith` and NumPy |
 | Per-key lag and rolling mean | window functions; no dedicated kernel | window functions | `over`, in-memory and streaming | `groupby` |
-| Top 10 URLs, the control | aggregation; no dedicated kernel | `GROUP BY` | `group_by`, in-memory and streaming | `value_counts` |
+| Top 10 URLs, the control | `lazy`: aggregate, sort, slice; `collected`: the same with the counts collected before the sort. No dedicated kernel | `GROUP BY` | `group_by`, in-memory and streaming | `value_counts` |
 
 Sorted input is what `assume_sorted` declares to SeqFrame, so the other
 engines may use it too: DuckDB's `file-order`, Polars' `shift` and the NumPy
@@ -73,7 +73,7 @@ in the file's.
 - **Memory.** Peak RSS is the kernel's high-water mark, reset before each trial.
   It counts mapped pages of cached files, which some engines use and
   others do not, so the tables also give the peak of anonymous memory, sampled every 20 ms over the
-  whole process. A process that holds more than `--memory-limit-gib` is stopped,
+  whole process, swapped-out pages included. A process that holds more than `--memory-limit-gib` is stopped,
   and the table says so. DuckDB may use 80 % of that, its default share.
 - **Cache.** The warm-up leaves the columns a cell needs in the file cache, so
   the times are warm. `read_bytes` in `run.json` shows what a trial still read

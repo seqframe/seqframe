@@ -134,14 +134,13 @@ def storage(path: Path) -> dict[str, Any]:
 
 
 def anonymous_bytes(pid: int) -> int | None:
-    """Memory the process holds that is not a cached file; None where the kernel does not say."""
+    """Memory the process holds that is not a cached file, swapped out or not; None where the kernel does not say."""
     try:
-        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
-            if line.startswith("RssAnon:"):
-                return int(line.split()[1]) * 1024
+        status = Path(f"/proc/{pid}/status").read_text()
     except OSError:
-        pass
-    return None
+        return None
+    sizes = re.findall(r"^(?:RssAnon|VmSwap):\s+(\d+) kB", status, re.MULTILINE)
+    return sum(map(int, sizes)) * 1024 if sizes else None
 
 
 def run_worker(python: Path, request: dict[str, Any], limit: int, timeout: float) -> dict[str, Any]:

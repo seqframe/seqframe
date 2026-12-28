@@ -142,15 +142,18 @@ def seqframe_features(t: Any) -> Any:
     )
 
 
-@cell("top_urls", "seqframe", "agg")
+@cell("top_urls", "seqframe", "lazy")
 def seqframe_top_urls(t: Any) -> Any:
-    return (
-        t.agg(by=lambda r: r.url, cnt=lambda g: g.url.count())
-        .sort("cnt", "url", desc=[True, False])
-        .slice(0, 10)
-        .select("url", "cnt")
-        .to_arrow()
-    )
+    counts = t.agg(by=lambda r: r.url, cnt=lambda g: g.url.count())
+    return counts.sort("cnt", "url", desc=[True, False]).slice(0, 10).to_arrow()
+
+
+@cell("top_urls", "seqframe", "collected")
+def seqframe_top_urls_collected(t: Any) -> Any:
+    """The counts are collected first: a stable sort reads its input as one stream,
+    which otherwise keeps the aggregation below it on one thread."""
+    counts = t.agg(by=lambda r: r.url, cnt=lambda g: g.url.count()).collect()
+    return counts.sort("cnt", "url", desc=[True, False]).slice(0, 10).to_arrow()
 
 
 # --- DuckDB -------------------------------------------------------------------
