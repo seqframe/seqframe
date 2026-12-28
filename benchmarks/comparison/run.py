@@ -46,6 +46,9 @@ MIN_TRIALS = 5
 # makes it contended, and it is measured again.
 CONTENDED_CORES = 0.5
 ATTEMPTS = 3
+# What a worker says of a result that is not the right one. It fails the run,
+# whatever happens to the process afterwards.
+INCORRECT = ("wrong", "invalid")
 
 
 class Unusable(Exception):
@@ -173,7 +176,9 @@ def run_worker(python: Path, request: dict[str, Any], limit: int, timeout: float
             if stopped is None and not answered.exists():
                 stderr.seek(0)
                 stopped = {"status": "error", "reason": f"exit {process.returncode}: {stderr.read()[-1000:]}"}
-        response: dict[str, Any] = stopped or json.loads(answered.read_text())
+        response: dict[str, Any] = json.loads(answered.read_text()) if answered.exists() else {}
+        if stopped and response.get("status") not in INCORRECT:
+            response = stopped
         # Sampled every 20 ms over the whole process, its warm-up included.
         response["peak_anonymous_bytes"] = peak or None
         return response
@@ -209,7 +214,7 @@ def measure(
         others = other_cores(response)
         response["other_cores"] = others
         response["contended"] = others is not None and others > CONTENDED_CORES
-        if not response["contended"] or len(discarded) + 1 >= attempts:
+        if response["status"] in INCORRECT or not response["contended"] or len(discarded) + 1 >= attempts:
             return {**response, "contended_attempts": discarded}
         discarded.append(response)
 
@@ -319,11 +324,12 @@ def compare(args: argparse.Namespace) -> int:
             earlier = record["cells"][cell]
             if earlier and earlier[-1]["status"] != "measured":
                 continue  # It failed for a reason of its own; it would again.
-            response = measure(python, request(cell, args.warmups, args.trials), limit, args.timeout, args.patience, 1 if args.smoke else ATTEMPTS)
-            earlier.append(response)
             expected = record["references"][cells.CELLS[cell].workload]["answer"]
+            asked = {**request(cell, args.warmups, args.trials), "expected": expected}
+            response = measure(python, asked, limit, args.timeout, args.patience, 1 if args.smoke else ATTEMPTS)
+            earlier.append(response)
             attempts = [*response["contended_attempts"], response]
-            if any(wrong_answers(attempt, expected) for attempt in attempts):
+            if response["status"] == "wrong" or any(wrong_answers(attempt, expected) for attempt in attempts):
                 return finish("failed", f"{cell} did not return DuckDB's answer")
             if response["status"] == "invalid":
                 return finish("failed", f"{cell} returned an invalid result: {response['reason']}")

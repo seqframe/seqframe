@@ -168,7 +168,8 @@ def duckdb_setup(path: str, threads: int, memory: str, keys: tuple[str, ...]) ->
     import duckdb
 
     con = duckdb.connect(config={"threads": threads, "memory_limit": memory})
-    con.execute(f"CREATE VIEW t AS SELECT * FROM read_parquet('{path}')")
+    literal = path.replace("'", "''")  # A view's definition takes no parameters.
+    con.execute(f"CREATE VIEW t AS SELECT * FROM read_parquet('{literal}')")
     return con
 
 

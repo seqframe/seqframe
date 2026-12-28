@@ -125,6 +125,9 @@ python benchmarks/comparison/run.py --out OUT
 
 The sorted file's digest depends on the DuckDB version that writes it (2.0.1 here).
 
+Since that commit the harness ends a process at its first wrong answer and accepts a data path with
+an apostrophe. The queries and the timed region are the same.
+
 ## Limitations
 
 **Of SeqFrame's results.** They hold under conditions a user can miss:

@@ -5,6 +5,7 @@ DuckDB and Polars are in the ``bench`` group only, so their cells are skipped
 where that is not installed; SeqFrame's and pandas' run everywhere.
 """
 
+import dataclasses
 import importlib
 import json
 import os
@@ -90,6 +91,7 @@ def expected(workload, hits, series):
 
 
 def answer(name, hits, series, monkeypatch):
+    """A cell's answer, computed in this process, whose Arrow pool pandas' setup resizes."""
     cell = cells.CELLS[name]
     module = pytest.importorskip(cell.engine)
     if cell.engine == "duckdb" and not callable(getattr(module, "connect", None)):
@@ -97,12 +99,42 @@ def answer(name, hits, series, monkeypatch):
     threads = module.thread_pool_size() if cell.engine == "polars" else 2
     path = series if cell.workload == "features" else hits
     monkeypatch.setenv("RAYON_NUM_THREADS", str(threads))
-    return cells.answer(cell.workload, cell.run(cell.setup(str(path), threads, "1GiB")))
+    arrow_threads = pa.cpu_count()
+    try:
+        return cells.answer(cell.workload, cell.run(cell.setup(str(path), threads, "1GiB")))
+    finally:
+        pa.set_cpu_count(arrow_threads)
 
 
 @pytest.mark.parametrize("name", list(cells.CELLS))
 def test_every_formulation_gives_the_reference_answer(name, hits, series, monkeypatch):
     assert answer(name, hits, series, monkeypatch) == expected(cells.CELLS[name].workload, hits, series)
+
+
+def test_a_formulation_that_raises_leaves_the_arrow_pool_as_it_was(hits, series, monkeypatch):
+    pytest.importorskip("pandas")
+    name, before, seen = "sessions/pandas/numpy", pa.cpu_count(), []
+
+    def fail(path):
+        seen.append(pa.cpu_count())
+        raise RuntimeError("no answer")
+
+    monkeypatch.setitem(cells.CELLS, name, dataclasses.replace(cells.CELLS[name], run=fail))
+    pa.set_cpu_count(5)
+    try:
+        with pytest.raises(RuntimeError, match="no answer"):
+            answer(name, hits, series, monkeypatch)
+        assert (seen, pa.cpu_count()) == ([2], 5)
+    finally:
+        pa.set_cpu_count(before)
+
+
+def test_duckdb_reads_a_path_with_an_apostrophe(hits, series, monkeypatch):
+    directory = hits.parent / "Pat's data"
+    directory.mkdir()
+    moved = hits.rename(directory / hits.name)
+    name = "sessions/duckdb/partitioned"
+    assert answer(name, moved, series, monkeypatch) == SESSIONS
 
 
 @pytest.mark.parametrize("threads", [1, 3])
@@ -133,7 +165,7 @@ def test_seqframe_is_not_measured_with_another_rayon_pool(hits, monkeypatch):
         setup(str(hits), 3, "1GiB")
 
 
-@pytest.mark.skipif(not Path("/proc/self/task").is_dir(), reason="counts threads in /proc")
+@pytest.mark.skipif(not Path("/proc/self/task").is_dir(), reason="counts threads in Linux's /proc/self/task")
 @pytest.mark.parametrize("name", ["sessions/seqframe/kernel", "funnel/seqframe/kernel"])
 def test_a_kernel_runs_on_as_many_workers_as_requested(name, hits):
     """In a new process, since rayon's pool is made once. Another count than any host's default."""
@@ -304,6 +336,75 @@ def test_an_invalid_result_fails_the_run_and_gives_no_table(controller, monkeypa
     assert (status, record["status"]) == (1, "failed")
     assert "invalid result: prev holds 1.5" in record["reason"]
     assert not (out / "tables.md").exists()
+
+
+@pytest.fixture
+def real_worker(monkeypatch, tmp_path):
+    """The worker's own ``main`` on a cell whose runs give ``results``; an exception among them is raised."""
+    worker = load("worker")
+    monkeypatch.setattr(worker, "build_problems", lambda version: [])
+    monkeypatch.setattr(worker.importlib.metadata, "version", lambda name: "0")
+
+    def respond(request, results):
+        left = iter(results)
+
+        def result(state):
+            value = next(left)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        cell = dataclasses.replace(cells.CELLS[request["cell"]], setup=lambda *_: None, run=result)
+        monkeypatch.setitem(cells.CELLS, request["cell"], cell)
+        asked, answered = tmp_path / "request.json", tmp_path / "response.json"
+        asked.write_text(json.dumps(request))
+        worker.main([str(asked), str(answered)])
+        return json.loads(answered.read_text()), list(left)
+
+    return respond
+
+
+def test_a_wrong_answer_before_a_failing_trial_fails_the_run_and_gives_no_table(controller, real_worker):
+    asked = Counter()
+
+    def worker(request):
+        if request["cell"] != "sessions/polars/streaming":
+            return measured(*[trial(1.0)] * request["trials"])
+        asked["processes"] += 1
+        # The warm-up, a right trial, a wrong one, and one that must not start.
+        response, left = real_worker(request, [7, 7, 8, RuntimeError("out of luck")])
+        assert len(left) == 1
+        # Busy neighbours do not get a wrong answer measured again.
+        return {**response, "trials": [{**t, "other_cpu_s": 1e9} for t in response["trials"]]}
+
+    status, record, out = controller(worker)
+    assert (status, record["status"], asked["processes"]) == (1, "failed", 1)
+    assert record["reason"] == "sessions/polars/streaming did not return DuckDB's answer"
+    [process] = record["cells"]["sessions/polars/streaming"]
+    assert (process["status"], [t["answer"] for t in process["trials"]]) == ("wrong", [7, 8])
+    assert not (out / "tables.md").exists()
+
+
+def test_a_trial_that_raises_after_right_answers_is_a_failed_cell_only(controller, real_worker):
+    def worker(request):
+        if request["cell"] != "sessions/polars/streaming":
+            return measured(*[trial(1.0)] * request["trials"])
+        response, _ = real_worker(request, [7, 7, RuntimeError("out of luck")])
+        return {**response, "peak_anonymous_bytes": 2**29}
+
+    status, _, out = controller(worker)
+    assert status == 0
+    assert "| Polars | streaming | failed |" in (out / "tables.md").read_text()
+
+
+@pytest.mark.parametrize(("said", "kept"), [("wrong", "wrong"), ("invalid", "invalid"), ("measured", "timeout")])
+def test_a_process_stopped_after_a_wrong_answer_still_gave_it(tmp_path, monkeypatch, said, kept):
+    python, wrote = tmp_path / "python", tmp_path / "wrote"
+    python.write_text(f"#!/bin/sh\nprintf '{{\"status\": \"{said}\"}}' > \"$4\"\n: > '{wrote}'\nexec sleep 60\n")
+    python.chmod(0o755)
+    # Time runs out as soon as the response is there.
+    monkeypatch.setattr(run.time, "monotonic", lambda: 100.0 if wrote.exists() else 0.0)
+    assert run.run_worker(python, {"threads": 3}, 2**40, 50)["status"] == kept
 
 
 def test_a_refused_build_fails_the_run(controller):

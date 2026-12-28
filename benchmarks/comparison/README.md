@@ -59,8 +59,9 @@ in the file's.
   row-group seams too. A break stops the run: every engine but DuckDB's
   `partitioned` would count wrongly.
 - **Correctness.** DuckDB's formulation with the order in the query answers
-  each workload first. Every trial of every cell must return that answer, and one
-  that does not fails the run, which then has no tables. The table of lags and means
+  each workload first. Every trial of every cell must return that answer. The
+  process checks each one before it starts the next, and a wrong one ends the process and fails the
+  run, which then has no tables. The warm-up's answer is not checked. The table of lags and means
   is compared bit for bit; its values are integers so that exact means exist. pandas returns
   the lags as floats, with NaN for a missing one. A float counts as the integer it
   equals, and a fraction or a float too large to be exact fails the run.

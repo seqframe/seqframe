@@ -64,6 +64,10 @@ def io_bytes() -> int | None:
 
 
 def measure(request: dict[str, Any]) -> dict[str, Any]:
+    """Time the cell's trials. The first answer that is not ``expected``, where given, ends them.
+
+    A later trial could raise or be stopped, and the wrong answer would be lost with it.
+    """
     cell = cells.CELLS[request["cell"]]
     start = time.perf_counter()
     state = cell.setup(request["path"], request["threads"], request["memory"])
@@ -87,9 +91,11 @@ def measure(request: dict[str, Any]) -> dict[str, Any]:
         if read is not None and (now := io_bytes()) is not None:
             trial["read_bytes"] = now - read
         trial["answer"] = cells.answer(cell.workload, result)
+        trials.append(trial)
+        if "expected" in request and trial["answer"] != request["expected"]:
+            return {"status": "wrong", "reason": f"trial {index + 1} returned another answer", "trials": trials}
         if cell.workload == "features":
             trial["in_key_order"] = cells.in_key_order(result)
-        trials.append(trial)
     return {
         "status": "measured",
         "setup_s": setup_s,
@@ -103,10 +109,9 @@ def main(argv: list[str]) -> int:
     response: dict[str, Any]
     try:
         problems = build_problems(request["seqframe"])
+        versions = {name: importlib.metadata.version(name) for name in ("seqframe", *cells.ENGINES[1:], "pyarrow", "numpy")}
         response = {"status": "refused", "reason": "; ".join(problems[:5])} if problems else measure(request)
-        response["versions"] = {
-            name: importlib.metadata.version(name) for name in ("seqframe", *cells.ENGINES[1:], "pyarrow", "numpy")
-        }
+        response["versions"] = versions
     except cells.InvalidResult as error:
         response = {"status": "invalid", "reason": str(error)}
     except Exception as error:
@@ -115,7 +120,10 @@ def main(argv: list[str]) -> int:
             "reason": f"{type(error).__name__}: {error}"[:1000],
             "traceback": traceback.format_exc()[-3000:],
         }
-    Path(argv[1]).write_text(json.dumps(response))
+    # Whole or not there: the controller may stop this process while it writes.
+    partial = Path(argv[1] + ".tmp")
+    partial.write_text(json.dumps(response))
+    partial.replace(argv[1])
     return 0
 
 
