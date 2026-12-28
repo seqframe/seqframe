@@ -49,7 +49,7 @@ Every evaluation ran three sessions per task with the Skill and three without. T
 
 ### One attempt, tasks 13 to 30
 
-2026-12-28, SeqFrame 0.3.0, with the present Skill. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
+2026-12-28, SeqFrame 0.3.0, with the Skill before three explanations that these failures led to: where to import `concat_ws`, the type names `cast` takes, and `is None` in a function that a lambda calls. They have not been evaluated. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
 
 Each cell gives the sessions with the Skill, then those without. Calls, time and tokens are medians per session.
 
@@ -64,13 +64,13 @@ Each cell gives the sessions with the Skill, then those without. Calls, time and
 
 - The Skill saves calls, time and tokens with every model (p < 0.001 for each, permutation within tasks). It has not been shown to raise correctness with any (Fisher's exact test, p = 0.12, 0.50 and 1.00).
 - Sonnet and Opus solve almost all of these tasks without the Skill, so the tasks cannot show a gain in correctness for them. The room for one is with the smaller model.
-- The four failures with Sonnet and Opus all came from a wrong use of SeqFrame. Two scripts, one of them written with the Skill, tested a Python value with `is None` in a function that a lambda calls, which SeqFrame refuses. The Skill does not mention this yet. The others were a join collision and `concat_ws` imported from `seqframe`.
+- The four failures with Sonnet and Opus all came from a wrong use of SeqFrame. Two scripts, one of them written with the Skill, tested a Python value with `is None` in a function that a lambda calls, which SeqFrame refuses. The others were a join collision and `concat_ws` imported from `seqframe`.
 - Compare the groups within a model, not the times of different models: Haiku ran in separate batches from the other two.
 
 With Haiku:
 
 - Before this evaluation the Skill gained four explanations: constant columns, name collisions in repeated joins, functions that refuse a window result, and the direction of `rename`. No session with the Skill failed on any of them. Three without it did: one on a constant column, two on a collision.
-- The three failures with the Skill: `concat_ws` imported from `seqframe` instead of `seqframe.expr`, `cast(int)` instead of `cast("int64")`, and a wrong number. That script, for task 13, counted a signal on the first day that has an average, which the task rules out. The Skill does not cover the first two yet.
+- The three failures with the Skill: `concat_ws` imported from `seqframe` instead of `seqframe.expr`, `cast(int)` instead of `cast("int64")`, and a wrong number. That script, for task 13, counted a signal on the first day that has an average, which the task rules out.
 - The nine without it: three imports of `concat_ws`, two join collisions, a constant column, a `seqframe.read_parquet` that does not exist, `first()` without a declared order, and an expression around aggregates.
 - The reference solution of task 27 needs a constant column, so that task favors a Skill that explains one.
 - Both groups could see the request for this evaluation. It names the four gaps only as such, except `rename`, and lists the settings of the new tasks. The Sonnet and Opus sessions saw only a request to test those models too.

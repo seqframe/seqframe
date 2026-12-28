@@ -63,7 +63,31 @@ Check every query against this list before you report a result.
 | `.agg((r.x > 0).sum())` | `n=lambda g: count_if(g.x > 0)` |
 | `.aggregate`, `.describe()`, `.assign`, `.with_column` | `.agg`, no equivalent, `.derive`, `.derive` |
 | `.over(partition_by=["a", "b"], order_by=["x", "y"])` | one column each. For several order columns, `t.sort("a", "x", "y")` and leave `order_by` out: the window follows the declared order |
+| `concat_ws` from `seqframe` | `from seqframe.expr import concat_ws`, then `concat_ws("-", r.a, r.b)`. It skips NULLs |
+| `cast(int)`, `cast(float)`, `cast("int")`, `cast("float")` | a type name in quotes: `cast("int64")`, `cast("float64")`, `cast("string")`, `cast("bool")`, `cast("date")`. There is no cast to a timestamp |
+| `is None` in a function that a lambda calls, even on a plain Python argument | `r.x.is_null()` for a column. Test a Python value before you write the lambda, see below |
 | `pct_change(partition_by=...)` | `r.x / r.x.shift(1, partition_by=...) - 1` |
+
+SeqFrame reads the source of every function a lambda calls and refuses `is None` in it. When a function takes an optional argument, let it return the lambda, and test the argument outside:
+
+```python
+from seqframe.expr import concat_ws
+
+def above(floor=None):
+    if floor is None:
+        return lambda r: r.close.is_not_null()
+    return lambda r: r.close > floor
+
+labels = prices.filter(above(50)).derive(
+    label=lambda r: concat_ws("-", r.symbol, r.day),
+    whole=lambda r: r.close.cast("int64"),
+)
+print(prices.filter(above()).count(), labels.select("label", "whole").to_dicts())
+```
+
+```text
+7 [{'label': 'B-2', 'whole': 55}]
+```
 
 An unknown method name is accepted when written and refused when the plan is built, sometimes with advice that does not apply. If an error mentions a name you guessed, look it up in [references/api.md](references/api.md) instead of trying variants.
 
