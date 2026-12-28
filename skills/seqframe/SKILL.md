@@ -10,7 +10,7 @@ SeqFrame is a lazy table library in which row order is part of the query. It loo
 ## The shape of a query
 
 ```python
-from seqframe import SeqFrame, if_else, row_number, when
+from seqframe import SeqFrame, count_if, if_else, row_number, when
 
 prices = SeqFrame.from_dict({
     "symbol": ["A", "A", "A", "A", "B", "B", "B"],
@@ -59,6 +59,7 @@ Check every query against this list before you report a result.
 | `r.x.n_unique()`, `g.x.n_unique()` | `t.distinct("x").count()`; per group `t.distinct("g", "x").group_by("g").agg(n=lambda g: g.x.count())`. `distinct` keeps NULL as a value, and `g.x.count()` skips it |
 | `.agg((r.x > 0).sum())` | `n=lambda g: count_if(g.x > 0)` |
 | `.aggregate`, `.describe()`, `.assign`, `.with_column` | `.agg`, no equivalent, `.derive`, `.derive` |
+| `.over(partition_by=["a", "b"], order_by=["x", "y"])` | one column each. For several order columns, `t.sort("a", "x", "y")` and leave `order_by` out: the window follows the declared order |
 | `pct_change(partition_by=...)` | `r.x / r.x.shift(1, partition_by=...) - 1` |
 
 An unknown method name is accepted when written and refused when the plan is built, sometimes with advice that does not apply. If an error mentions a name you guessed, look it up in [references/api.md](references/api.md) instead of trying variants.
@@ -92,6 +93,16 @@ print(stats.to_dicts())
 
 ```text
 [{'symbol': 'A', 'n': 4, 'avg': 9.75}, {'symbol': 'B', 'n': 3, 'avg': 49.666666666666664}]
+```
+
+To summarize the whole table, call `agg` on the table itself. It takes the same keyword lambdas and returns one row, also when no row is left. Do not group by a constant: `derive(k=lambda r: 1)` is refused.
+
+```python
+print(prices.agg(n=lambda g: g.count(), high=lambda g: g.close.max(), above_20=lambda g: count_if(g.close > 20)).to_dicts())
+```
+
+```text
+[{'n': 7, 'high': 55.0, 'above_20': 3}]
 ```
 
 **Runs.** Number the runs with a flag and a running sum, then aggregate each one.
