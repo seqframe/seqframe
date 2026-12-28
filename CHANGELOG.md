@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- `write_csv()` writes the header line when a query matches no rows (#634). It wrote a 0-byte file, without an error, for a `filter` that kept nothing, `head(0)` and other results without a batch, so the column names were lost. Such a result with a column that CSV cannot hold, such as a list, now raises `ValueError`, as it does when it has rows.
+
 ## 0.3.0 Public Preview
 
 The package's code is the same as in 0.2.1; only the version and the documentation changed. This release is the Public Preview: the current API with its [known limitations](docs/reference/limitations.md) written down. The v0.5 API will break it without compatibility shims (contract §1.4).

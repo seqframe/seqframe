@@ -569,7 +569,13 @@ pub fn write_csv_impl(table: &SeqFrameTable, path: String) -> Result<(), SeqFram
     RUNTIME.block_on(async {
         use datafusion::arrow::csv::WriterBuilder;
 
-        let batches = df.collect().await.map_err(SeqFrameError::collect)?;
+        let schema = Arc::clone(df.schema().inner());
+        let mut batches = df.collect().await.map_err(SeqFrameError::collect)?;
+        // The writer puts the header before the first batch, and a query that
+        // matches no rows can return no batch at all (#634).
+        if batches.is_empty() {
+            batches.push(RecordBatch::new_empty(schema));
+        }
 
         let builder = WriterBuilder::new().with_header(true);
         let mut writer = builder.build(output.file());
