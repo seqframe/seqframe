@@ -57,7 +57,7 @@ def problem(task, got, want):
         for column in task["columns"]:
             a, b = mine[column], right[column]
             if column in dates:
-                a, b = str(a)[:10], str(b)[:10]
+                a, b = (v[:10] if isinstance(v, str) else v for v in (a, b))
             if not same(a, b):
                 return f"{column} = {a}, expected {b}, at {order(right)}"
     return None
