@@ -4,7 +4,8 @@
     python benchmarks/comparison/report.py RUN.json --into REPORT.md
 
 ``--into`` replaces what stands between the two marker lines of the report, so
-that no number of a table is typed by hand.
+that no number of a table is typed by hand. A report that does not exist yet is
+begun with those lines and the notice that its formulations are unreviewed.
 """
 
 from __future__ import annotations
@@ -22,6 +23,13 @@ from comparison import cells  # noqa: E402  (path set above)
 
 BEGIN = "<!-- tables of run.json: begin (report.py --into writes them) -->"
 END = "<!-- tables of run.json: end -->"
+# Stands in every report until REVIEW.md beside it documents the review.
+UNREVIEWED = (
+    "**Not for publication.** Nobody outside the project has reviewed the engines' formulations, "
+    "which #331 requires before a comparative claim is published. The tables are measurements for "
+    "that review. Do not quote them as a comparison of the engines."
+)
+NEW = f"# TITLE\n\n{UNREVIEWED}\n\n{BEGIN}\n{END}\n"
 NAMES = {"seqframe": "SeqFrame", "duckdb": "DuckDB", "polars": "Polars", "pandas": "pandas"}
 OUTCOMES = {"memory_limit": "stopped: over the memory limit", "timeout": "stopped: over the time limit", "error": "failed"}
 
@@ -53,7 +61,7 @@ def gib(value: float | None) -> str:
 
 
 def tables(record: dict[str, Any]) -> str:
-    """Markdown: a table per workload, its cells from the fastest to the slowest."""
+    """Markdown: a table per workload, its cells in the order of ``cells.py``. It ranks nothing."""
     if record["status"] != "complete":
         raise SystemExit(f"the run is {record['status']}, so its times mean nothing: {record.get('reason')}")
     lines = []
@@ -65,24 +73,20 @@ def tables(record: dict[str, Any]) -> str:
             continue
         rows = record["datasets"][workload.dataset]["rows"]
         lines += [f"### {workload.title}", "", f"{workload.question} {rows:,} rows.", ""]
-        lines += ["| Engine | Formulation | Median (s) | Min–max (s) | Relative time | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |"]
-        lines += ["|---|---|--:|--:|--:|--:|--:|--:|"]
+        lines += ["| Engine | Formulation | Median (s) | Min–max (s) | CPU (s) | Peak RSS (GiB) | Peak anonymous (GiB) |"]
+        lines += ["|---|---|--:|--:|--:|--:|--:|"]
         numbers = {c: summarize(p) for c, p in found.items()}
-        finished = sorted((n["median_s"], c) for c, n in numbers.items() if n)
-        for median, cell in finished:
-            n = numbers[cell]
-            assert n is not None
+        for cell, n in numbers.items():
             _, engine, variant = cell.split("/")
+            if n is None:
+                last = found[cell][-1]
+                lines.append(f"| {NAMES[engine]} | {variant} | {OUTCOMES[last['status']]} | | | | {gib(last['peak_anonymous_bytes'])} |")
+                continue
             mark = " †" if n["contended"] else ""
             lines.append(
-                f"| {NAMES[engine]} | {variant}{mark} | {median:.3f} | {n['min_s']:.3f}–{n['max_s']:.3f} "
-                f"| {median / finished[0][0]:.2f} | {n['cpu_s']:.2f} | {gib(n['peak_rss_bytes'])} | {gib(n['peak_anonymous_bytes'])} |"
+                f"| {NAMES[engine]} | {variant}{mark} | {n['median_s']:.3f} | {n['min_s']:.3f}–{n['max_s']:.3f} "
+                f"| {n['cpu_s']:.2f} | {gib(n['peak_rss_bytes'])} | {gib(n['peak_anonymous_bytes'])} |"
             )
-        for cell, n in numbers.items():
-            if n is None:
-                _, engine, variant = cell.split("/")
-                last = found[cell][-1]
-                lines.append(f"| {NAMES[engine]} | {variant} | {OUTCOMES[last['status']]} | | | | | {gib(last['peak_anonymous_bytes'])} |")
         lines.append("")
         if any(n and n["contended"] for n in numbers.values()):
             lines += ["† Other processes were busy in every attempt of at least one of its processes.", ""]
@@ -110,7 +114,7 @@ def main(argv: list[str]) -> int:
     if args.into is None:
         print(text)
     else:
-        args.into.write_text(insert(args.into.read_text(), text))
+        args.into.write_text(insert(args.into.read_text() if args.into.exists() else NEW, text))
     return 0
 
 

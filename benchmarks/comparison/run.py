@@ -149,8 +149,9 @@ def run_worker(python: Path, request: dict[str, Any], limit: int, timeout: float
     with tempfile.TemporaryDirectory() as scratch:
         asked, answered = Path(scratch, "request.json"), Path(scratch, "response.json")
         asked.write_text(json.dumps(request))
-        environment = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "POLARS_", "DUCKDB_"))}
-        environment["POLARS_MAX_THREADS"] = str(request["threads"])
+        environment = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "POLARS_", "DUCKDB_", "RAYON_"))}
+        # Polars' pool, and rayon's, which SeqFrame's Parquet kernels run on.
+        environment["POLARS_MAX_THREADS"] = environment["RAYON_NUM_THREADS"] = str(request["threads"])
         with Path(scratch, "stderr").open("w+") as stderr:
             process = subprocess.Popen(
                 [str(python), "-I", str(HERE / "worker.py"), str(asked), str(answered)],
@@ -324,6 +325,8 @@ def compare(args: argparse.Namespace) -> int:
             attempts = [*response["contended_attempts"], response]
             if any(wrong_answers(attempt, expected) for attempt in attempts):
                 return finish("failed", f"{cell} did not return DuckDB's answer")
+            if response["status"] == "invalid":
+                return finish("failed", f"{cell} returned an invalid result: {response['reason']}")
             if response["status"] == "refused":
                 return finish("failed", f"the SeqFrame build was refused: {response['reason']}")
             times = " ".join(f"{t['wall_s']:.3f}" for t in response.get("trials", []))

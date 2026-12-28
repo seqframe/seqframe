@@ -326,7 +326,9 @@ installed. For that, `benchmarks/comparison` measures the published wheel, DuckD
 Polars at pinned versions, each cell in fresh processes, and checks every
 result. A comparative claim links to a report in
 [`benchmarks/comparison/results`](../benchmarks/comparison/results/); how it measures is in
-[its README](../benchmarks/comparison/README.md).
+[its README](../benchmarks/comparison/README.md). The report there now is marked "Not for
+publication": nobody outside the project has reviewed its queries yet, so no claim may
+rest on it.
 
 ## Comparing SeqFrame Builds
 

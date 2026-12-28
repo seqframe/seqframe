@@ -12,6 +12,8 @@ one that states the order in the query, both are cells.
 
 from __future__ import annotations
 
+import operator
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -92,10 +94,13 @@ def seqframe_setup(path: str, threads: int, memory: str, keys: tuple[str, ...]) 
     from seqframe import SeqFrame
     from seqframe._testing import pinned_engine
 
-    # A table keeps the partition count in effect when its reader ran, but the
-    # Parquet kernels read it when they run, so the pin stays for the process.
-    pinned_engine(target_partitions=threads).__enter__()
-    table = SeqFrame.read_parquet(path)
+    # The Parquet kernels run on rayon's pool, which takes its size from the
+    # environment (set by the controller), not from the pin.
+    if os.environ.get("RAYON_NUM_THREADS") != str(threads):
+        raise RuntimeError(f"RAYON_NUM_THREADS is {os.environ.get('RAYON_NUM_THREADS')}, not {threads}")
+    # A table keeps the layout in effect when its reader ran.
+    with pinned_engine(target_partitions=threads):
+        table = SeqFrame.read_parquet(path)
     # A declared order makes the scan one partition, so a query that needs no
     # order does not declare one.
     return table.assume_sorted(*keys) if keys else table
@@ -287,7 +292,7 @@ def register_polars() -> None:
 
             def run(t: Any, query: Any = query, scalar: bool = scalar, engine: str = engine) -> Any:
                 frame = query(t).collect(engine=engine)
-                return int(frame.item()) if scalar else frame
+                return frame.item() if scalar else frame
 
             cell(workload, "polars", engine)(run)
 
@@ -361,20 +366,58 @@ ENGINES = tuple(SETUPS)
 # --- Answers ------------------------------------------------------------------
 
 
+class InvalidResult(Exception):
+    """A result that cannot be the right one: a value that is no exact integer where one belongs."""
+
+
+def exact_integers(column: Any, name: str) -> tuple[Any, Any]:
+    """An Arrow column as int64 values and a mask of the missing ones, which are 0.
+
+    pandas writes a column of integers with gaps as floats with NaN, so NaN is
+    missing and a float is taken for the integer it equals. Any other value
+    raises: a fraction, an infinity, an integer outside int64, or a float from
+    2**53 on, where neighbouring integers become the same float.
+    """
+    import numpy as np
+    import pyarrow as pa
+    import pyarrow.compute as pc
+
+    floating = pa.types.is_floating(column.type)
+    if not floating and not pa.types.is_integer(column.type):
+        raise InvalidResult(f"{name} is {column.type}, not an integer column")
+    missing = pc.is_null(column, nan_is_null=True).to_numpy(zero_copy_only=False)
+    values = pc.fill_null(column, 0).to_numpy(zero_copy_only=False)
+    if floating:
+        values = np.where(missing, 0, values)
+        wrong = (values != np.trunc(values)) | (np.abs(values) >= 2**53)
+    else:
+        wrong = values > np.iinfo(np.int64).max  # Only a uint64 can be.
+    if wrong.any():
+        raise InvalidResult(f"{name} holds {values[wrong][0]}, which is no exact int64")
+    return values.astype(np.int64), missing
+
+
 def answer(workload: str, result: Any) -> Any:
     """A cell's result as JSON, equal between engines exactly when the results are.
 
     Counts are themselves. A top-10 is its rows. A table is its row count and
     a digest of its rows in any order, as int64 and float64 values bit for
     bit: the series' values are small integers, so each sum is exact and each
-    mean is one correctly rounded division in every engine.
+    mean is one correctly rounded division in every engine. Raises
+    ``InvalidResult`` where a value is no exact integer and should be one.
     """
     if workload in ("sessions", "funnel"):
-        return int(result)
+        try:
+            return operator.index(result)
+        except TypeError:
+            raise InvalidResult(f"the count is {result!r}, not an integer") from None
     table = as_arrow(result)
     if workload == "top_urls":
         urls = (u.decode() if isinstance(u, bytes) else u for u in table["url"].to_pylist())
-        return [[url, int(count)] for url, count in zip(urls, table["cnt"].to_pylist(), strict=True)]
+        counts, missing = exact_integers(table["cnt"].combine_chunks(), "cnt")
+        if missing.any():
+            raise InvalidResult("cnt has a missing value")
+        return [[url, count] for url, count in zip(urls, counts.tolist(), strict=True)]
     return table_digest(table)
 
 
@@ -396,17 +439,19 @@ def table_digest(table: Any) -> dict[str, Any]:
     to two 64-bit numbers, which are summed.
     """
     import numpy as np
+    import pyarrow as pa
     import pyarrow.compute as pc
 
+    if table.schema.field("mean").type != pa.float64():
+        raise InvalidResult(f"mean is {table.schema.field('mean').type}, not float64")
     sums = np.zeros(2, dtype=np.uint64)
     for batch in table.select(["key", "ts", "prev", "mean"]).to_batches(max_chunksize=1 << 16):
         hashes = [np.full(batch.num_rows, seed, dtype=np.uint64) for seed in (0x9E3779B97F4A7C15, 0xC2B2AE3D27D4EB4F)]
-        for column, kind in zip(batch.columns, (np.int64, np.int64, np.int64, np.float64), strict=True):
-            # pandas writes a missing integer as NaN.
-            missing = pc.is_null(column, nan_is_null=True).to_numpy(zero_copy_only=False)
-            values = np.asarray(pc.fill_null(column, 0))
-            values = np.where(missing, 0, values).astype(kind).view(np.uint64)
-            hashes = [mixed(mixed(h ^ values) ^ missing.astype(np.uint64)) for h in hashes]
+        columns = [exact_integers(batch[name], name) for name in ("key", "ts", "prev")]
+        missing = pc.is_null(batch["mean"], nan_is_null=True).to_numpy(zero_copy_only=False)
+        columns.append((np.where(missing, 0, pc.fill_null(batch["mean"], 0)), missing))
+        for values, missing in columns:
+            hashes = [mixed(mixed(h ^ values.view(np.uint64)) ^ missing.astype(np.uint64)) for h in hashes]
         sums += np.array([h.sum(dtype=np.uint64) for h in hashes], dtype=np.uint64)
     return {"rows": table.num_rows, "digest": "".join(f"{int(s):016x}" for s in sums)}
 

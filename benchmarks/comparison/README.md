@@ -61,12 +61,18 @@ in the file's.
 - **Correctness.** DuckDB's formulation with the order in the query answers
   each workload first. Every trial of every cell must return that answer, and one
   that does not fails the run, which then has no tables. The table of lags and means
-  is compared bit for bit; its values are integers so that exact means exist.
+  is compared bit for bit; its values are integers so that exact means exist. pandas returns
+  the lags as floats, with NaN for a missing one. A float counts as the integer it
+  equals, and a fraction or a float too large to be exact fails the run.
 - **Processes.** A cell runs in `--rounds` fresh processes, each with one untimed
   run and `--trials` timed ones. Each round starts at another cell. The tables give the median of
   all timed runs and their range.
-- **Threads.** Every engine gets the same number: `pinned_engine` for SeqFrame,
+- **Threads.** Every engine gets the same number: `pinned_engine` while SeqFrame's table is
+  created, for its partition count, and `RAYON_NUM_THREADS`, for its Parquet kernels;
   `threads` for DuckDB, `POLARS_MAX_THREADS`, and pyarrow's pool for reading in pandas.
+  Under the pin the session kernel reads batches of 16,384 rows, the engine's default. A
+  table created without a pin makes it read 65,536. With fewer `--threads` than CPUs, SeqFrame's
+  general path has that many partitions but still one runtime thread per CPU.
 - **Contention.** A process starts once the machine is quiet, or after
   `--patience` seconds. A cell during which other processes used more than half a
   core is measured again, twice at most. The discarded attempts stay in `run.json`, and
@@ -83,14 +89,29 @@ in the file's.
 ## Publishing a run
 
 ```bash
-cp -r /tmp/comparison benchmarks/comparison/results/NAME && rm benchmarks/comparison/results/NAME/tables.md
+mkdir -p benchmarks/comparison/results/NAME
+cp /tmp/comparison/run.json benchmarks/comparison/results/NAME/
 python benchmarks/comparison/report.py benchmarks/comparison/results/NAME/run.json \
   --into benchmarks/comparison/results/NAME/REPORT.md
 ```
 
+The last command begins `REPORT.md` if there is none, with a title to fill in and
+the notice below, and otherwise replaces only the tables.
+
 Commit the harness first: `run.json` records its commit and whether it was
 dirty, and `test_comparison_benchmark.py` rejects a committed run from a dirty one.
 The same test checks that each committed report shows its run's tables unchanged.
+
+A report carries the notice "Not for publication" until someone outside the project
+has reviewed the formulations in `cells.py`, and nothing may quote it as a comparison of
+the engines before that. To lift it:
+
+1. Write the review down in `REVIEW.md` beside the report: who reviewed, their tie to the
+   project and to each engine, the commit they read, what they asked for and what changed.
+2. Measure again if a formulation changed.
+3. Remove the notice, and only then draw conclusions between engines.
+
+The test rejects a committed report that has neither the notice nor a `REVIEW.md`.
 
 To measure another release, change `requirements.in`, recompile
 `requirements.txt`, and set `SEQFRAME_COMMIT` in `run.py` to the commit

@@ -7,6 +7,8 @@ where that is not installed; SeqFrame's and pandas' run everywhere.
 
 import importlib
 import json
+import os
+import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -87,25 +89,79 @@ def expected(workload, hits, series):
     return cells.answer(workload, table)
 
 
-def answer(name, hits, series):
+def answer(name, hits, series, monkeypatch):
     cell = cells.CELLS[name]
     module = pytest.importorskip(cell.engine)
     if cell.engine == "duckdb" and not callable(getattr(module, "connect", None)):
         pytest.skip("real duckdb not installed (stubbed module registered)")
     threads = module.thread_pool_size() if cell.engine == "polars" else 2
     path = series if cell.workload == "features" else hits
-    # The SeqFrame cells pin the partition count for their process; undo it here.
-    core = importlib.import_module("seqframe.seqframe_core")
-    before = core._set_layout_overrides(None, None)
-    try:
-        return cells.answer(cell.workload, cell.run(cell.setup(str(path), threads, "1GiB")))
-    finally:
-        core._set_layout_overrides(*before)
+    monkeypatch.setenv("RAYON_NUM_THREADS", str(threads))
+    return cells.answer(cell.workload, cell.run(cell.setup(str(path), threads, "1GiB")))
 
 
 @pytest.mark.parametrize("name", list(cells.CELLS))
-def test_every_formulation_gives_the_reference_answer(name, hits, series):
-    assert answer(name, hits, series) == expected(cells.CELLS[name].workload, hits, series)
+def test_every_formulation_gives_the_reference_answer(name, hits, series, monkeypatch):
+    assert answer(name, hits, series, monkeypatch) == expected(cells.CELLS[name].workload, hits, series)
+
+
+@pytest.mark.parametrize("threads", [1, 3])
+def test_a_seqframe_table_is_created_under_the_requested_partition_count(threads, hits, monkeypatch):
+    from seqframe import SeqFrame
+    from seqframe._testing import current_engine_config
+
+    monkeypatch.setenv("RAYON_NUM_THREADS", str(threads))
+    before, seen, read = current_engine_config(), [], SeqFrame.read_parquet
+
+    def spy(path):
+        seen.append(current_engine_config()["target_partitions"])
+        return read(path)
+
+    monkeypatch.setattr(SeqFrame, "read_parquet", spy)
+    cells.CELLS["sessions/seqframe/kernel"].setup(str(hits), threads, "1GiB")
+    assert seen == [threads]
+    assert current_engine_config() == before
+
+
+def test_seqframe_is_not_measured_with_another_rayon_pool(hits, monkeypatch):
+    setup = cells.CELLS["funnel/seqframe/kernel"].setup
+    monkeypatch.setenv("RAYON_NUM_THREADS", "2")
+    with pytest.raises(RuntimeError, match="RAYON_NUM_THREADS is 2, not 3"):
+        setup(str(hits), 3, "1GiB")
+    monkeypatch.delenv("RAYON_NUM_THREADS")
+    with pytest.raises(RuntimeError, match="RAYON_NUM_THREADS is None, not 3"):
+        setup(str(hits), 3, "1GiB")
+
+
+@pytest.mark.skipif(not Path("/proc/self/task").is_dir(), reason="counts threads in /proc")
+@pytest.mark.parametrize("name", ["sessions/seqframe/kernel", "funnel/seqframe/kernel"])
+def test_a_kernel_runs_on_as_many_workers_as_requested(name, hits):
+    """In a new process, since rayon's pool is made once. Another count than any host's default."""
+    threads = (os.cpu_count() or 1) + 3
+    script = (
+        "import os, sys; sys.path.insert(0, sys.argv[1])\n"
+        "from comparison import cells\n"
+        "cell = cells.CELLS[sys.argv[2]]; table = cell.setup(sys.argv[3], int(sys.argv[4]), '1GiB')\n"
+        "before = len(os.listdir('/proc/self/task')); cell.run(table)\n"
+        "print(len(os.listdir('/proc/self/task')) - before)"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script, str(BENCHMARKS), name, str(hits), str(threads)],
+        env={**os.environ, "RAYON_NUM_THREADS": str(threads)}, capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    assert int(done.stdout) == threads
+
+
+def test_a_worker_gets_the_requested_thread_counts_whatever_the_shell_has(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAYON_NUM_THREADS", "77")
+    monkeypatch.setenv("RAYON_RS_NUM_CPUS", "78")
+    python = tmp_path / "python"
+    python.write_text(
+        "#!/bin/sh\nprintf '{\"seen\": \"%s %s %s\"}' "
+        '"$RAYON_NUM_THREADS" "$RAYON_RS_NUM_CPUS" "$POLARS_MAX_THREADS" > "$4"\n'
+    )
+    python.chmod(0o755)
+    assert run.run_worker(python, {"threads": 3}, 2**40, 60)["seen"] == "3  3"
 
 
 def test_a_table_digest_sees_a_value_a_null_and_not_the_row_order():
@@ -118,6 +174,43 @@ def test_a_table_digest_sees_a_value_a_null_and_not_the_row_order():
     assert cells.table_digest(pa.table({**base, "mean": [5.0, 6.000000000000001, 7.0]})) != digest
     # Values swapped between rows: each column still holds the same ones.
     assert cells.table_digest(pa.table({**base, "mean": [6.0, 5.0, 7.0]})) != digest
+
+
+@pytest.mark.parametrize("column", ["key", "ts", "prev"])
+@pytest.mark.parametrize(
+    "value", [1.5, float("inf"), -float("inf"), 2.0**53, -(2.0**53), 2.0**63, 1e300, pa.scalar(2**63, pa.uint64())]
+)
+def test_a_value_that_is_no_exact_integer_is_refused(column, value):
+    kind = pa.uint64() if isinstance(value, pa.Scalar) else pa.float64()
+    base = {"key": [1, 1], "ts": [1, 2], "prev": [None, 1], "mean": [5.0, 6.0]}
+    right = pa.table({**base, column: pa.array([None, 1], kind)})
+    cells.table_digest(right)
+    wrong = pa.table({**base, column: pa.array([None, value.as_py() if kind == pa.uint64() else value], kind)})
+    with pytest.raises(cells.InvalidResult, match=f"{column} holds"):
+        cells.table_digest(wrong)
+
+
+def test_the_largest_exact_values_are_kept_apart():
+    def digest(prev, kind):
+        table = {"key": [1], "ts": [1], "prev": pa.array([prev], kind), "mean": [5.0]}
+        return cells.table_digest(pa.table(table))
+
+    assert digest(2**53 - 1, pa.int64()) == digest(2.0**53 - 1, pa.float64())
+    assert digest(2**63 - 1, pa.int64()) != digest(2**63 - 2, pa.int64())
+    assert digest(2**63 - 1, pa.int64()) == digest(2**63 - 1, pa.uint64())
+
+
+def test_counts_and_means_of_another_type_are_refused():
+    with pytest.raises(cells.InvalidResult):
+        cells.answer("sessions", 4.0)
+    with pytest.raises(cells.InvalidResult):
+        cells.answer("top_urls", pa.table({"url": ["a"], "cnt": [2.5]}))
+    with pytest.raises(cells.InvalidResult):
+        cells.answer("top_urls", pa.table({"url": ["a"], "cnt": pa.array([None], pa.int64())}))
+    with pytest.raises(cells.InvalidResult):
+        cells.table_digest(pa.table({"key": [1], "ts": [1], "prev": [1], "mean": [5]}))
+    with pytest.raises(cells.InvalidResult):
+        cells.table_digest(pa.table({"key": ["1"], "ts": [1], "prev": [1], "mean": [5.0]}))
 
 
 def test_key_order_is_checked_inside_and_between_batches():
@@ -192,6 +285,27 @@ def test_a_wrong_answer_fails_the_run_and_gives_no_table(controller):
         report.tables(record)
 
 
+def test_an_invalid_result_fails_the_run_and_gives_no_table(controller, monkeypatch, tmp_path):
+    """The worker's own response to a fractional value, given to the controller."""
+    worker = load("worker")
+
+    def fractional(request):
+        raise cells.InvalidResult("prev holds 1.5, which is no exact int64")
+
+    monkeypatch.setattr(worker, "build_problems", lambda version: [])
+    monkeypatch.setattr(worker, "measure", fractional)
+    asked, answered = tmp_path / "request.json", tmp_path / "response.json"
+    asked.write_text(json.dumps({"seqframe": "0"}))
+    worker.main([str(asked), str(answered)])
+    invalid = json.loads(answered.read_text())
+    assert invalid["status"] == "invalid"
+
+    status, record, out = controller(lambda request: measured(trial(1.0)) if not request["warmups"] else invalid)
+    assert (status, record["status"]) == (1, "failed")
+    assert "invalid result: prev holds 1.5" in record["reason"]
+    assert not (out / "tables.md").exists()
+
+
 def test_a_refused_build_fails_the_run(controller):
     def worker(request):
         return measured(trial(1.0)) if not request["warmups"] else {"status": "refused", "reason": "a local build"}
@@ -239,7 +353,7 @@ def test_a_cell_over_the_memory_limit_is_reported_and_not_repeated(controller):
 
     status, _, out = controller(worker)
     assert (status, asked["sessions/pandas/numpy"]) == (0, 1)
-    assert "| pandas | numpy | stopped: over the memory limit | | | | | 8.00 |" in (out / "tables.md").read_text()
+    assert "| pandas | numpy | stopped: over the memory limit | | | | 8.00 |" in (out / "tables.md").read_text()
 
 
 def test_a_real_comparison_needs_five_trials_and_a_new_directory(tmp_path, capsys):
@@ -259,6 +373,18 @@ def test_rounds_start_at_different_cells():
     assert sorted(run.rotated(items, 1, 3)) == items
 
 
+def test_the_documented_publication_makes_a_report_and_then_only_replaces_its_tables(controller):
+    _, record, out = controller(lambda request: measured(*[trial(1.0)] * request["trials"]))
+    into = out / "REPORT.md"
+    report.main([str(out / "run.json"), "--into", str(into)])
+    text = into.read_text()
+    assert report.UNREVIEWED in text
+    assert report.shown(text) == report.tables(record).strip()
+    into.write_text(text.replace("# TITLE", "# Written by hand"))
+    report.main([str(out / "run.json"), "--into", str(into)])
+    assert into.read_text() == text.replace("# TITLE", "# Written by hand")
+
+
 # --- The committed results ----------------------------------------------------
 
 
@@ -266,7 +392,9 @@ def test_rounds_start_at_different_cells():
 def test_a_committed_report_shows_its_run_unchanged(path):
     record = json.loads(path.read_text())
     assert (record["status"], record["smoke"], record["harness"]["dirty"]) == ("complete", False, False)
-    assert report.shown((path.parent / "REPORT.md").read_text()) == report.tables(record).strip()
+    text = (path.parent / "REPORT.md").read_text()
+    assert report.shown(text) == report.tables(record).strip()
+    assert report.UNREVIEWED in text or (path.parent / "REVIEW.md").is_file()
     assert all(about["order_checked"] for about in record["datasets"].values())
     for cell, processes in record["cells"].items():
         expected_answer = record["references"][cell.split("/")[0]]["answer"]

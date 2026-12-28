@@ -107,6 +107,8 @@ def main(argv: list[str]) -> int:
         response["versions"] = {
             name: importlib.metadata.version(name) for name in ("seqframe", *cells.ENGINES[1:], "pyarrow", "numpy")
         }
+    except cells.InvalidResult as error:
+        response = {"status": "invalid", "reason": str(error)}
     except Exception as error:
         response = {
             "status": "error",
