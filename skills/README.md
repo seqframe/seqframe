@@ -4,7 +4,7 @@
 
 To use it, copy `skills/seqframe` to `~/.claude/skills/seqframe`, or to `.claude/skills/seqframe` in a project.
 
-The Skill states the behavior of the installed package, 0.3.0, not of the v0.5 contract. [Three evaluations](#results) found that the Skill saves an agent work; none could show that it makes answers more often right.
+The Skill states the behavior of the installed package, 0.3.0, not of the v0.5 contract. [Evaluations](#results) with Claude Haiku, Sonnet and Opus found that the Skill saves an agent work; none could show that it makes answers more often right.
 
 ## Keeping it right
 
@@ -45,29 +45,35 @@ The Skill and the tasks have one author and cover the same patterns. A good scor
 
 ## Results
 
-All three evaluations used Claude Haiku and three sessions per task with the Skill and three without. In all of them, the sessions with the Skill were told to read it, so neither tests whether its description makes an agent open it.
+Every evaluation ran three sessions per task with the Skill and three without. The first two used Claude Haiku, the last one Haiku 5.5, Sonnet 5.6 and Opus 5.6. In all of them, the sessions with the Skill were told to read it, so none tests whether its description makes an agent open it.
 
 ### One attempt, tasks 13 to 30
 
 2026-12-28, SeqFrame 0.3.0, with the present Skill. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
 
-| | With the Skill | Without |
-|---|---|---|
-| Script ran and was right, all 18 tasks | 51 of 54 | 45 of 54 |
-| Tasks 13 to 24, which had shown the gaps | 35 of 36 | 32 of 36 |
-| Tasks 25 to 30, new | 16 of 18 | 13 of 18 |
-| Script failed on a wrong use of SeqFrame | 2 | 9 |
-| Script computed wrong numbers | 1 | 0 |
-| Median tool calls per session | 8 | 16 |
-| Median time per session | 64 s | 84 s |
-| Median tokens per session | 54,000 | 99,000 |
+Each cell gives the sessions with the Skill, then those without. Calls, time and tokens are medians per session.
 
-- 51 against 45 can still be chance (Fisher's exact test, p = 0.12). The saving in calls, time and tokens is not (p < 0.001 for each, permutation within tasks).
+| | Haiku 5.5 | Sonnet 5.6 | Opus 5.6 |
+|---|---|---|---|
+| Script ran and was right, of 54 | 51, 45 | 54, 52 | 53, 53 |
+| Tasks 13 to 24, of 36 | 35, 32 | 36, 34 | 35, 35 |
+| Tasks 25 to 30, new, of 18 | 16, 13 | 18, 18 | 18, 18 |
+| Tool calls | 8, 16 | 10, 14 | 13, 17 |
+| Time | 64 s, 84 s | 30 s, 36 s | 37 s, 43 s |
+| Tokens | 54,000, 99,000 | 64,000, 112,000 | 87,000, 137,000 |
+
+- The Skill saves calls, time and tokens with every model (p < 0.001 for each, permutation within tasks). It has not been shown to raise correctness with any (Fisher's exact test, p = 0.12, 0.50 and 1.00).
+- Sonnet and Opus solve almost all of these tasks without the Skill, so the tasks cannot show a gain in correctness for them. The room for one is with the smaller model.
+- The four failures with Sonnet and Opus all came from a wrong use of SeqFrame. Two scripts, one of them written with the Skill, tested a Python value with `is None` in a function that a lambda calls, which SeqFrame refuses. The Skill does not mention this yet. The others were a join collision and `concat_ws` imported from `seqframe`.
+- Compare the groups within a model, not the times of different models: Haiku ran in separate batches from the other two.
+
+With Haiku:
+
 - Before this evaluation the Skill gained four explanations: constant columns, name collisions in repeated joins, functions that refuse a window result, and the direction of `rename`. No session with the Skill failed on any of them. Three without it did: one on a constant column, two on a collision.
 - The three failures with the Skill: `concat_ws` imported from `seqframe` instead of `seqframe.expr`, `cast(int)` instead of `cast("int64")`, and a wrong number. That script, for task 13, counted a signal on the first day that has an average, which the task rules out. The Skill does not cover the first two yet.
 - The nine without it: three imports of `concat_ws`, two join collisions, a constant column, a `seqframe.read_parquet` that does not exist, `first()` without a declared order, and an expression around aggregates.
 - The reference solution of task 27 needs a constant column, so that task favors a Skill that explains one.
-- Both groups could see the request for this evaluation. It names the four gaps only as such, except `rename`, and lists the settings of the new tasks.
+- Both groups could see the request for this evaluation. It names the four gaps only as such, except `rename`, and lists the settings of the new tasks. The Sonnet and Opus sessions saw only a request to test those models too.
 
 ### One attempt, tasks 13 to 24
 
