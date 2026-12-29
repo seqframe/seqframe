@@ -8,18 +8,22 @@ version never collides with a release or with another commit's build.
 
     python3 tools/dev_version.py stamp --pyproject pyproject.toml [--timestamp EPOCH] [--repo DIR]
 
-When the checked-out commit contains the release tag ``v<base_version>`` (for
-example, ``0.3.0`` after ``v0.3.0`` has been released), the patch number is
-bumped by one so the resulting ``0.3.1.dev<epoch>`` sorts above the published
-release under PEP 440. Otherwise ``<base_version>.dev<epoch>`` is used directly.
-``<epoch>`` is the commit time of the checked-out commit, in Unix epoch seconds.
+When the checked-out commit contains the release tag ``v<base_version>`` and is
+newer than the tag (for example, ``0.3.0`` after ``v0.3.0`` has been released),
+the patch number is bumped by one so the resulting ``0.3.1.dev<epoch>`` sorts
+above the published release under PEP 440. Otherwise
+``<base_version>.dev<epoch>`` is used directly. ``<epoch>`` is the commit time of
+the checked-out commit in Unix epoch seconds, moved past its first parent's
+``<epoch>`` when it is not later than that, so that no two commits of main share
+one.
 
-Both inputs come from the commit rather than from the clock and the full tag
-list, because a re-run of all jobs builds the original commit again: stamped
-with the time of the re-run, an old commit would outrank a newer one that was
-published in between. Only a release tag put later on that commit or on one of
-its ancestors still changes its version. The tag lookup needs the commit's full history, so a
-shallow clone is not enough.
+A re-run of all jobs builds the original commit again and must give it the same
+version, or an old commit could outrank a newer one published in between. So
+nothing here depends on when it runs: a tag created after the commit is ignored,
+even when it is on that commit or an ancestor, because the first attempt did not
+see it. That takes annotated tags, which record when they were created; a
+lightweight tag counts as being as old as the commit it is on. Both lookups need
+the commit's full history, so a shallow clone is not enough.
 
 Only the standard library is used.
 """
@@ -51,14 +55,21 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout
 
 
-def contained_tags(repo: Path) -> set[str]:
-    """Return the names of the git tags on the checked-out commit or its ancestors."""
-    return set(_git(repo, "tag", "--merged", "HEAD").split())
+def contained_tags(repo: Path, before: int) -> set[str]:
+    """Return the tags on the checked-out commit or its ancestors that were created before ``before``."""
+    listing = _git(
+        repo, "for-each-ref", "--merged", "HEAD", "--format=%(creatordate:unix) %(refname:strip=2)", "refs/tags"
+    )
+    created = (line.split(maxsplit=1) for line in listing.splitlines())
+    return {name for date, name in created if int(date) < before}
 
 
 def commit_timestamp(repo: Path) -> int:
-    """Return the commit time of the checked-out commit in Unix epoch seconds."""
-    return int(_git(repo, "show", "-s", "--format=%ct", "HEAD"))
+    """Return the checked-out commit's time in Unix epoch seconds, made later than its first parent's."""
+    timestamp = 0
+    for line in _git(repo, "rev-list", "--first-parent", "--reverse", "--timestamp", "HEAD").splitlines():
+        timestamp = max(int(line.split()[0]), timestamp + 1)
+    return timestamp
 
 
 def compute_dev_version(base_version: str, timestamp: int, tags: Collection[str]) -> str:
@@ -137,8 +148,8 @@ def stamp(
     text = pyproject.read_text(encoding="utf-8")
     base_version = tomllib.loads(text)["project"]["version"]
     git_dir = repo if repo is not None else pyproject.parent
-    tag_set = contained_tags(git_dir) if tags is None else tags
     epoch = commit_timestamp(git_dir) if timestamp is None else timestamp
+    tag_set = contained_tags(git_dir, before=epoch) if tags is None else tags
     dev_version = compute_dev_version(base_version, epoch, tag_set)
     updated = rewrite_project_version(text, dev_version)
     pyproject.write_text(updated, encoding="utf-8")

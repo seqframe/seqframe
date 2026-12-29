@@ -201,6 +201,10 @@ class _MainBranch:
             ["git", *args], cwd=self.path, env=env, capture_output=True, text=True, check=True
         ).stdout.strip()
 
+    def tag(self, name: str, sha: str, date: int) -> None:
+        """An annotated tag, as every release tag is; it records when it was created."""
+        self.git("tag", "--annotate", "-m", name, name, sha, date=date)
+
     def push(self, version: str, date: int) -> str:
         _write_pyproject(self.path, version)
         self.git("add", "pyproject.toml")
@@ -220,8 +224,8 @@ def main_branch(tmp_path, monkeypatch) -> _MainBranch:
 
 
 def test_rerun_of_an_older_push_does_not_outrank_a_newer_one(main_branch):
-    main_branch.push("0.3.0", 1798520000)
-    main_branch.git("tag", "v0.3.0")
+    release = main_branch.push("0.3.0", 1798520000)
+    main_branch.tag("v0.3.0", release, 1798521000)
     a = main_branch.push("0.3.0", 1798523834)
     b = main_branch.push("0.3.0", 1798524154)
 
@@ -231,17 +235,27 @@ def test_rerun_of_an_older_push_does_not_outrank_a_newer_one(main_branch):
     assert rerun_a == first_a < published_b
 
 
-def test_release_tagged_after_a_push_does_not_change_its_version(main_branch):
-    a = main_branch.push("0.3.0", 1798523834)
-    b = main_branch.push("0.3.0", 1798524154)
-    first_a, published_b = main_branch.run_sdist(a), main_branch.run_sdist(b)
+@pytest.mark.parametrize("tagged", range(4), ids=["parent", "retried", "newer", "tip"])
+def test_release_tagged_after_a_push_does_not_change_its_version(main_branch, tagged):
+    """The tag may be on any commit, as v0.3.0 was put on one with two newer pushes after it."""
+    pushes = [main_branch.push("0.3.0", date) for date in (1798520000, 1798523834, 1798524154, 1798525000)]
+    published = [main_branch.run_sdist(sha) for sha in pushes]
+    assert published == sorted(set(published))
 
-    release = main_branch.push("0.3.0", 1798525000)
-    main_branch.git("tag", "v0.3.0", release)
+    main_branch.tag("v0.3.0", pushes[tagged], 1798525500)
     after_release = main_branch.push("0.3.0", 1798526000)
 
-    assert main_branch.run_sdist(a) == first_a < published_b < Version("0.3.0")
+    assert [main_branch.run_sdist(sha) for sha in pushes] == published
+    assert published[-1] < Version("0.3.0")
     assert main_branch.run_sdist(after_release) == Version("0.3.1.dev1798526000") > Version("0.3.0")
+
+
+def test_commits_with_equal_or_earlier_times_get_increasing_versions(main_branch):
+    dates = (1798523834, 1798523834, 1798523834, 1798523800, 1798524154)
+    pushes = [main_branch.push("0.3.0", date) for date in dates]
+    stamped = [main_branch.run_sdist(sha) for sha in pushes]
+    assert [version.dev for version in stamped] == [1798523834, 1798523835, 1798523836, 1798523837, 1798524154]
+    assert main_branch.run_sdist(pushes[1]) == stamped[1]
 
 
 # --------------------------------------------------------------------------
