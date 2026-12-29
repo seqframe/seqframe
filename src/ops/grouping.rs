@@ -32,7 +32,7 @@ use crate::engine::RUNTIME;
 use crate::error::SeqFrameError;
 use crate::ops::common::{column, free_names, select_windowed};
 use crate::ops::group_window::{original_column_exprs, original_order};
-use crate::ops::linear_scan::{can_linear_scan, linear_scan_group_id};
+use crate::ops::linear_scan::has_fused_form;
 use crate::transpiler::contains_window_function;
 use crate::transpiler::pyexpr_to_datafusion;
 use crate::transpiler::window_native::{finalize_window_expr, pyexpr_to_window_expr};
@@ -65,8 +65,7 @@ pub struct GroupColumns {
 }
 
 impl Default for GroupColumns {
-    /// The names a table without columns of these names gets, and the ones
-    /// the metadata-only linear-scan table has.
+    /// The names a table without columns of these names gets.
     fn default() -> Self {
         GroupColumns {
             id: "__group_id__".into(),
@@ -94,78 +93,71 @@ impl GroupColumns {
     }
 }
 
-/// Fast path: count groups without building metadata arrays.
+/// The number of groups, for `group_ordered(cond).first().count()`.
 ///
-/// Used for `group_ordered(cond).first().count()` — returns just the
-/// number of groups (sessions) without allocating per-row arrays.
+/// A sorted table straight from one Parquet file, with a predicate the fused
+/// kernel computes as DataFusion does ([`has_fused_form`]), is counted by
+/// the parallel scan (`parallel_scan::parallel_streaming_group_count`).
+/// Everything else is counted by a plan that computes only which rows start
+/// a group ([`with_boundaries`], the first step of `group_id_impl` too) and
+/// counts them. It needs none of the group ids, sizes and row numbers that
+/// materializing the first rows computes for every row, and it streams
+/// (#578).
 ///
-/// Returns `Ok(None)` when this path does not count the input: the predicate
-/// is not a shift-based boundary predicate the kernel computes as DataFusion
-/// would, or the table's Parquet source was not read by the local path of
-/// one file (a directory, a glob, a URL, a `file` URL included), which the
-/// direct reader does not open. Python then counts the materialized first rows. Every error is
-/// a genuine failure, which Python reports and never retries (#152): a
-/// listed file the fast path cannot open or read is one, so a read failure
-/// never turns into a fallback.
+/// Every error is a genuine failure: a listed file the parallel scan cannot
+/// open or read is one, so a read failure never turns into a fallback
+/// (#152).
 ///
 /// Runs with the GIL released: `lib.rs::group_ordered_count` deserializes the
-/// predicate under the GIL and wraps this call in `gil::detached`. Both paths
-/// below (the rayon Parquet scan and the general linear scan) are pure Rust
-/// and report `SeqFrameError`.
+/// predicate under the GIL and wraps this call in `gil::detached`.
 pub fn group_ordered_count_impl(
     table: &SeqFrameTable,
-    py_expr: &PyExpr,
-) -> Result<Option<usize>, SeqFrameError> {
-    // Only works for linear scan predicates (shift-based boundary detection)
-    // whose result the kernel computes as DataFusion would.
-    if !can_linear_scan(py_expr, table.require_schema()?) {
-        return Ok(None);
-    }
+    py_expr: PyExpr,
+) -> Result<usize, SeqFrameError> {
+    let (df, schema) = table.require_df_and_schema()?;
 
-    // Parquet fast path (bypasses DataFusion entirely): parallel per-RG
-    // counting with seam stitching. It returns no count when the predicate
-    // has no fused form, and the general path below counts instead. A source
-    // it cannot read is an error, not a fallback (see
-    // parallel_streaming_group_count).
-    if let Some(ref source) = table.source_parquet_path {
-        if !table.sort_specs.is_empty() {
-            // The direct reader opens the one local file the reader listed,
-            // by the absolute path it listed, not the path as written, which
-            // can name another file or none from another working directory.
-            // A directory, a glob or a URL (a `file` URL too) lists none, and
-            // Python counts it through DataFusion, as it always did; sending
-            // such sources to the general path below is #287. A failure to
-            // open or read the listed file is an error, not a fallback
-            // (R3-F1 to R6-F2 of #422's review).
-            let Some(file) = source.file.as_deref() else {
-                return Ok(None);
-            };
-            if let Some(count) =
-                crate::ops::parallel_scan::parallel_streaming_group_count(table, py_expr, file)?
-            {
-                return Ok(Some(count));
+    // The direct reader opens the one local file the reader listed, by the
+    // absolute path it listed, not the path as written, which can name
+    // another file or none from another working directory. A directory, a
+    // glob or a URL (a `file` URL too) lists none and is counted by the
+    // plan (R3-F1 to R6-F2 of #422's review).
+    let file = (table.source_parquet_path.as_ref()).and_then(|source| source.file.as_deref());
+    if let Some(file) = file {
+        if !table.sort_specs.is_empty() && has_fused_form(&py_expr, schema) {
+            let count =
+                crate::ops::parallel_scan::parallel_streaming_group_count(table, &py_expr, file)?;
+            if let Some(count) = count {
+                return Ok(count);
             }
         }
     }
 
-    // General path: do the full group_id computation and count
-    let result = linear_scan_group_id(table, py_expr)?;
-    let df = result.require_df()?;
-    // Filter __rn__ == 1 and count. The table holds only the grouping
-    // columns, under their default names.
-    let filtered = (**df)
-        .clone()
-        .filter(column(&GroupColumns::default().rn).eq(Expr::Literal(
-            datafusion::common::ScalarValue::Int64(Some(1)),
-            None,
-        )))
-        .map_err(|e| SeqFrameError::with_context("Failed to plan the group count", e))?;
-    // A failed execution is the `SeqFrameError::collect` every terminal raises,
-    // so this count and the materialized first rows raise one class.
+    let starts = group_starts(table, df, schema, py_expr)?;
     RUNTIME
-        .block_on(filtered.count())
-        .map(Some)
-        .map_err(SeqFrameError::collect)
+        .block_on(starts.count())
+        .map_err(|e| SeqFrameError::with_context("Failed to count rows", e))
+}
+
+/// The rows of `table` that start a group: those the boundary marks
+/// ([`starts_group`]), and the first row whatever its boundary is. The two
+/// are separate conditions, so a rule that stops a NULL predicate from
+/// starting a group (contract §11.1) changes `starts_group` alone.
+fn group_starts(
+    table: &SeqFrameTable,
+    df: &Arc<DataFrame>,
+    schema: &ArrowSchema,
+    py_expr: PyExpr,
+) -> Result<DataFrame, SeqFrameError> {
+    let [boundary, pos] = free_names(["__boundary__", "__group_pos__"], schema, &[]);
+    let working = WorkingColumns {
+        boundary: &boundary,
+        pos: &pos,
+    };
+    let (marked, _) = with_boundaries(table, df, schema, py_expr, working)?;
+    let first_row = column(&pos).eq(lit(1u64));
+    marked
+        .filter(starts_group(&boundary).eq(lit(1i64)).or(first_row))
+        .map_err(|e| SeqFrameError::with_context("Failed to plan the group count", e))
 }
 
 /// Add __group_id__, __group_count__, and __rn__ columns to identify consecutive groups.
@@ -226,26 +218,23 @@ struct WorkingColumns<'a> {
     pos: &'a str,
 }
 
-/// [`group_id_impl`] once its expression is deserialized and its working
-/// columns named.
-fn group_id_parsed(
+/// `df` with two columns more, computed over the declared order, in one window
+/// node unless the grouping expression has a window with a partition or an
+/// order of its own: `working.boundary`, whether the row differs from the one
+/// before it as the grouping expression says, and `working.pos`, the row's
+/// position from 1. View columns of the input come back as their plain types,
+/// in which case the schema the columns then have is returned too.
+///
+/// It is the first step of both `group_id_parsed` and the group count, so the
+/// two cannot disagree on where a group starts.
+fn with_boundaries(
     table: &SeqFrameTable,
     df: &Arc<DataFrame>,
     schema: &ArrowSchema,
     py_expr: PyExpr,
     working: WorkingColumns<'_>,
-    names: &GroupColumns,
-) -> Result<SeqFrameTable, SeqFrameError> {
+) -> Result<(DataFrame, Option<ArrowSchema>), SeqFrameError> {
     let WorkingColumns { boundary, pos } = working;
-    // NOTE: no linear-scan branch here. linear_scan_group_id returns a
-    // METADATA-ONLY table (__group_id__/__group_count__/__rn__ without the
-    // user columns) — sufficient for counting, so group_ordered_count_impl
-    // uses it as its fallback, but flatten()/derive()/filter()/first()/last()
-    // all need the original columns. Routing shift-based predicates through
-    // it silently dropped every user column from those operations
-    // (pre-existing hole surfaced by the native group-window migration,
-    // issue #91 PR 4). The window path below handles shift natively.
-
     let has_window = contains_window_function(&py_expr);
 
     // Build ORDER BY from table's sort specs (direction-aware)
@@ -291,7 +280,6 @@ fn group_id_parsed(
     };
 
     // ── Step 2: Lazy select — all original columns + __boundary__ ─────
-    // This is a flat window function (no nesting), so DataFusion can handle it
     let mut select_exprs: Vec<Expr> = schema
         .fields()
         .iter()
@@ -311,17 +299,52 @@ fn group_id_parsed(
     // the keys and this position makes their order total, and the one the
     // boundary was computed over.
     let pos_expr = row_number()
-        .order_by(order_by.clone())
+        .order_by(order_by)
         .build()
         .map_err(|e| SeqFrameError::Runtime(format!("Failed to build row_number window: {}", e)))?;
     select_exprs.push(pos_expr.alias(pos));
-    let mut total_order = order_by.clone();
-    total_order.push(column(pos).sort(true, false));
 
     // Each window function is staged under a name no input column has
     // (`select_windowed`, #346).
     let df_with_boundary = select_windowed((**df).clone(), select_exprs)
         .map_err(|e| SeqFrameError::Runtime(format!("Failed to add __boundary__ column: {}", e)))?;
+
+    Ok((df_with_boundary, plain_schema))
+}
+
+/// 1 on a row whose `boundary` is TRUE or NULL, else 0.
+fn starts_group(boundary: &str) -> Expr {
+    use datafusion::logical_expr::expr::Case;
+    let boundary = column(boundary);
+    Expr::Case(Case {
+        expr: None,
+        when_then_expr: vec![
+            (Box::new(boundary.clone().is_null()), Box::new(lit(1i64))),
+            (Box::new(boundary), Box::new(lit(1i64))),
+        ],
+        else_expr: Some(Box::new(lit(0i64))),
+    })
+}
+
+/// [`group_id_impl`] once its expression is deserialized and its working
+/// columns named.
+fn group_id_parsed(
+    table: &SeqFrameTable,
+    df: &Arc<DataFrame>,
+    schema: &ArrowSchema,
+    py_expr: PyExpr,
+    working: WorkingColumns<'_>,
+    names: &GroupColumns,
+) -> Result<SeqFrameTable, SeqFrameError> {
+    let WorkingColumns { boundary, pos } = working;
+    let input_schema = schema;
+    let (df_with_boundary, plain_schema) =
+        with_boundaries(table, df, input_schema, py_expr, working)?;
+    let schema = plain_schema.as_ref().unwrap_or(input_schema);
+    // The declared order made total by the row's position, for the windows
+    // below (see `with_boundaries`).
+    let mut total_order = crate::metadata::sort_specs_to_window_sorts(&table.sort_specs);
+    total_order.push(column(pos).sort(true, false));
 
     // ── Step 3: Native window expressions — no materialization ─────
     // From __boundary__ (boolean), build:
@@ -330,28 +353,14 @@ fn group_id_parsed(
     //   __group_count__ = COUNT(*) OVER (PARTITION BY __group_id__)
     //   __rn__ = ROW_NUMBER() OVER (PARTITION BY __group_id__)
     use datafusion::functions_aggregate::expr_fn::{count, sum};
-    use datafusion::logical_expr::expr::{Case, WindowFunction, WindowFunctionParams};
+    use datafusion::logical_expr::expr::{WindowFunction, WindowFunctionParams};
     use datafusion::logical_expr::{
         WindowFrame, WindowFrameBound, WindowFrameUnits, WindowFunctionDefinition,
     };
     use datafusion::scalar::ScalarValue;
 
-    // Build mask expression: CASE WHEN __boundary__ IS NULL THEN 1 WHEN __boundary__ THEN 1 ELSE 0 END
-    let boundary_col = column(boundary);
-    let mask_expr = Expr::Case(Case {
-        expr: None,
-        when_then_expr: vec![
-            (
-                Box::new(boundary_col.clone().is_null()),
-                Box::new(lit(1i64)),
-            ),
-            (Box::new(boundary_col), Box::new(lit(1i64))),
-        ],
-        else_expr: Some(Box::new(lit(0i64))),
-    });
-
     // Build __group_id__: SUM(mask) OVER (ROWS UNBOUNDED PRECEDING TO CURRENT ROW)
-    let sum_mask = sum(mask_expr);
+    let sum_mask = sum(starts_group(boundary));
     let group_id_frame = WindowFrame::new_bounds(
         WindowFrameUnits::Rows,
         WindowFrameBound::Preceding(ScalarValue::Null),
@@ -714,8 +723,13 @@ fn first_or_last_row_impl(
 mod tests {
     use super::*;
     use crate::engine::create_session_context;
+    use crate::metadata::SortSpec;
+    use crate::types::LiteralValue;
     use datafusion::arrow::array::{Int64Array, RecordBatch};
     use datafusion::arrow::datatypes::{DataType, Field};
+    use datafusion::functions_aggregate::expr_fn::count;
+    use datafusion::physical_plan::displayable;
+    use std::collections::HashMap;
 
     /// A table with the columns of a `flatten()` product, its rows in reverse
     /// group order: groups 3, 2 and 1, each in row order. `v` is ten times
@@ -771,5 +785,76 @@ mod tests {
         let last = last_row_impl(&table, &names).expect("last_row");
         assert_eq!(values(&first), vec![11, 21, 31]);
         assert_eq!(values(&last), vec![13, 21, 32]);
+    }
+
+    /// `(eventtime.shift(1) - eventtime) < -10`: outside the kernel's shapes,
+    /// over the secondary sort key only (#141).
+    fn predicate() -> PyExpr {
+        let int = |v| PyExpr::Literal(LiteralValue::Int64(v));
+        let time = || Box::new(PyExpr::Column("eventtime".into()));
+        PyExpr::BinOp {
+            op: "Lt".into(),
+            left: Box::new(PyExpr::BinOp {
+                op: "Sub".into(),
+                left: Box::new(PyExpr::Call {
+                    func: "shift".into(),
+                    args: vec![int(1)],
+                    kwargs: HashMap::new(),
+                    on: Some(time()),
+                }),
+                right: time(),
+            }),
+            right: Box::new(int(-10)),
+        }
+    }
+
+    /// The physical plan of the group count of a table declared sorted by
+    /// `(userid, eventtime)`, with a payload column the count does not need.
+    fn count_plan() -> String {
+        let schema = Arc::new(ArrowSchema::new(
+            ["userid", "eventtime", "payload"]
+                .map(|name| Field::new(name, DataType::Int64, false))
+                .to_vec(),
+        ));
+        let column = |values: Vec<i64>| Arc::new(Int64Array::from(values)) as _;
+        let batch = RecordBatch::try_new(
+            Arc::clone(&schema),
+            vec![
+                column(vec![1, 1, 2, 2]),
+                column(vec![100, 101, 1, 2]),
+                column(vec![0; 4]),
+            ],
+        )
+        .expect("valid batch");
+        let specs = ["userid", "eventtime"]
+            .map(|name| SortSpec::new(name.to_string(), false, true, &DataType::Int64))
+            .to_vec();
+        let table =
+            SeqFrameTable::from_batches(create_session_context(), vec![batch], schema, specs)
+                .expect("table");
+        let (df, schema) = table.require_df_and_schema().expect("loaded");
+        let starts = group_starts(&table, df, schema, predicate()).expect("plan");
+        let plan = RUNTIME
+            .block_on(async {
+                starts
+                    .aggregate(vec![], vec![count(lit(1i64))])?
+                    .create_physical_plan()
+                    .await
+            })
+            .expect("physical plan");
+        let rendered = displayable(plan.as_ref()).indent(false).to_string();
+        rendered
+    }
+
+    /// The count of a `shift` over the declared order needs one window node,
+    /// which streams, and reads neither the grouping columns nor the columns
+    /// the predicate does not name (#578).
+    #[test]
+    fn the_count_plans_one_streaming_window_over_the_columns_it_reads() {
+        let plan = count_plan();
+        assert_eq!(plan.matches("WindowAggExec").count(), 1, "{plan}");
+        assert_eq!(plan.matches("BoundedWindowAggExec").count(), 1, "{plan}");
+        assert!(!plan.contains("payload"), "{plan}");
+        assert!(!plan.contains("__group_id__"), "{plan}");
     }
 }

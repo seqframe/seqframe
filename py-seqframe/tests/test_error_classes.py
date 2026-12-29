@@ -224,7 +224,7 @@ def test_pattern_count_reports_a_source_it_cannot_read_as_the_general_path_does(
     assert not isinstance(raised.value, RuntimeError)
 
 
-# ---- group_ordered(...).first().count(): a decline falls back, a failure raises ----
+# ---- group_ordered(...).first().count(): a failure raises, never a retry ----
 
 
 def _sessions(t):
@@ -249,8 +249,7 @@ class _FailingCount:
 def test_group_count_reports_a_fast_path_failure_the_retry_would_hide(monkeypatch):
     """count() caught every error of the count kernel and counted the
     materialized first rows instead, so a failure the retry did not meet
-    was discarded (R2-F1 of #422's review). Only a decline (None) falls
-    back now."""
+    was discarded (R2-F1 of #422's review)."""
     from seqframe.grouping.nested_table import NestedTable
 
     t = SeqFrame.from_arrow(_events(pa.int64())).sort("i")
@@ -285,10 +284,9 @@ def test_group_count_reports_a_source_the_fast_path_cannot_read(tmp_path):
     assert not isinstance(raised.value, RuntimeError)
 
 
-def test_group_count_falls_back_for_a_predicate_the_kernel_declines():
+def test_group_count_of_a_shift_with_a_default_is_the_materialized_count():
     t = SeqFrame.from_arrow(_events(pa.int64())).sort("i")
     pred = lambda r: r.k.shift(1, default=0) != r.k  # noqa: E731
-    assert t._inner.group_ordered_count(t._capture_expr(pred)) is None
     assert t.group_ordered(pred).first().count() == len(t.group_ordered(pred).first().to_arrow())
 
 
@@ -350,11 +348,9 @@ def test_group_count_execution_failure_raises_the_class_of_the_materialized_coun
 
 
 def test_group_count_boundary_evaluation_failure_raises_the_class_of_the_materialized_count():
-    """A failure evaluating the boundary predicate in the count kernel raised
+    """A failure evaluating the boundary predicate in the count raised
     RuntimeError, where the materialized first rows raise ValueError for the
-    same division by zero (R6-F3 of #422's review). The division is outside
-    every ``&`` and ``|``, so both paths evaluate it on every row, and the
-    kernel is the one that raises here."""
+    same division by zero (R6-F3 of #422's review)."""
     t = SeqFrame.from_arrow(
         pa.table(
             {
@@ -367,7 +363,7 @@ def test_group_count_boundary_evaluation_failure_raises_the_class_of_the_materia
     sessions = t.group_ordered(lambda r: (r.n / r.d) > (r.n.shift(1) / r.d.shift(1))).first()
     with pytest.raises(ValueError, match="Divide by zero"):
         len(sessions.to_arrow())
-    with pytest.raises(ValueError, match="group boundary.*Divide by zero") as raised:
+    with pytest.raises(ValueError, match="Divide by zero") as raised:
         sessions.count()
     assert not isinstance(raised.value, RuntimeError)
 
@@ -507,8 +503,8 @@ def test_counts_raise_naming_the_listed_file_when_it_is_gone(tmp_path, monkeypat
 
 
 def test_group_count_falls_back_for_a_relative_parquet_glob_that_names_nothing_now(tmp_path, monkeypatch):
-    """A glob the reader matched is counted through the materialized first
-    rows, which read the files it listed, even where it matches nothing now
+    """A glob the reader matched is counted by a plan, which reads the files
+    it listed, even where it matches nothing now
     (R5-F1 of #422's review)."""
     pq.write_table(_events(pa.int64()), str(tmp_path / "e1.parquet"))
     monkeypatch.chdir(tmp_path)
@@ -556,8 +552,8 @@ def test_pattern_count_of_a_glob_ignores_a_file_named_like_it(tmp_path):
 
 
 def test_group_count_falls_back_for_a_parquet_glob(tmp_path):
-    """A glob, which names nothing as written, is still counted through the
-    materialized first rows."""
+    """A glob, which names nothing as written, is counted by a plan over the
+    files it listed."""
     pq.write_table(_events(pa.int64()), str(tmp_path / "part-0.parquet"))
     t = SeqFrame.read_parquet(str(tmp_path / "*.parquet")).assume_sorted("i")
     assert _sessions(t).count() == len(_sessions(t).to_arrow()) == 3

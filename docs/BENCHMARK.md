@@ -246,13 +246,14 @@ dataset path, host information, and the configured warmup/iteration counts.
 The Round 2 and Round 3 SeqFrame timings come from dedicated Rust kernels that
 SeqFrame selects by the shape of the query. They read the sorted Parquet file
 directly, in parallel, without going through DataFusion. A query that differs
-from the benchmark's shape gets the same answer from a general path that
-collects the needed columns into memory first. On a synthetic 5M-row sorted
-file the general path was 13 to 24 times slower for both rounds; merely
-writing the Round 2 predicate as `r.userid.shift(1) != r.userid` was enough to
-leave the fast path. Read the Round 2 and Round 3 speedups as results for
-these shapes, not for sequence queries in general. Round 1 has no fast path;
-it is an ordinary DataFusion aggregation.
+from the benchmark's shape gets the same answer from a slower general path:
+a DataFusion plan for Round 2, and for Round 3 one that collects the needed
+columns into memory first. Merely writing the Round 2 predicate as
+`r.userid.shift(1) != r.userid` is enough to leave the fast path: on a
+synthetic 10M-row sorted file it took the count from 0.07 s to 2.1 s (4 CPUs).
+Read the Round 2 and Round 3 speedups as results for these shapes, not for
+sequence queries in general. Round 1 has no fast path; it is an ordinary
+DataFusion aggregation.
 
 **Round 2, `group_ordered(cond).first().count()`.** The parallel kernel counts
 group boundaries without building per-row group arrays. It runs only when all
@@ -275,24 +276,31 @@ of these hold:
    (`r.c.shift(1) != r.c`), other comparisons (`>=`, `<`, `==`), `shift(n)`
    with `n != 1`, string columns, and `is_null()` all fall outside it.
 
-When condition 1 or 3 fails, the count takes the general linear-scan path: it
-collects the predicate's columns plus every sort key in the declared order
-(sorting them unless the source already reports that order), evaluates the
-predicate with intermediate arrays, builds three per-row arrays, and counts
-through DataFusion. That path still requires a
-predicate built from columns, literals, `shift(1)`, `is_null()`, comparisons,
-arithmetic, `&`, `|`, and `~` that contains at least one `shift(1)`, and one
-it computes the way DataFusion does on the columns' types: arithmetic only
-where DataFusion computes it in Int64 (or Float64, for `-`), so not on Int32,
-UInt32, UInt64, or timestamp columns, whose differences DataFusion computes in
-32 bits, past the kernel's `i64` range, or as durations it does not compare
-with a number. Anything else materializes the grouped table and counts its
-first rows, including a float `N` compared with an integer column anywhere but
-in a predicate made entirely of condition 3's leaves (only that evaluator reads
-an integral float as an integer), and a `None` literal; the linear-scan path
-declines it before collecting. A directory passed to `read_parquet`, which
-the kernel cannot read, does not take the linear-scan path either: its
-grouped table is materialized.
+When condition 1 or 3 fails, a DataFusion plan counts the groups: it computes
+the predicate and each row's position in the declared order with window
+functions, and counts the rows that start a group. It takes any grouping
+expression and any source, a directory included, reads only the columns the
+predicate and the declared order name, and does not collect them. For the
+sessionization query below, both come from one window that streams on one
+thread, where the kernel uses all of them, so the kernel stays much faster on
+its shape. A `shift` with a `partition_by` or an order of its own needs a
+window, and possibly a sort, of its own, which the table below does not
+measure.
+
+#578 introduced that plan. Sessionization over 10M rows with an Int64 key
+(500,000 groups, 4 CPUs, median of three runs after a warm-up, peak memory of
+the whole process), 0.3.0 from PyPI against a release build of the change:
+
+| Input | 0.3.0 | Boundary plan |
+| --- | --- | --- |
+| Sorted Parquet file, `shift` on the left | 1.12 s, 0.68 GiB | 2.08 s, 0.19 GiB |
+| In-memory table | 0.88 s, 1.08 GiB | 2.32 s, 0.82 GiB |
+| CSV file | 1.05 s, 1.07 GiB | 2.45 s, 0.65 GiB |
+| Directory holding the Parquet file | 4.65 s, 1.19 GiB | 2.10 s, 0.13 GiB |
+
+0.3.0 counted the first three with an evaluator of its own and materialized
+the groups of the fourth. The kernel's count of the same file is unchanged at
+0.07 s.
 
 **Round 3, `search_pattern_count(*steps, partition_by=col)`.** The parallel
 kernel matches each Parquet row group independently and stitches matches that

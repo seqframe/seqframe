@@ -280,7 +280,7 @@ def test_window_operands_follow_the_decoded_column(encoding):
 def test_group_ordered_follows_the_decoded_column(encoding):
     """`group_ordered` keys and boundary predicates compare as on the
     decoded column. An encoded column is not one the counting kernel takes
-    (`can_linear_scan`), so the boundary count runs on DataFusion."""
+    (`has_fused_form`), so the boundary count runs on DataFusion."""
     encoded, decoded = tables(pa.float64(), encoding, chunks=2)
     keys = {
         "x < 0.0": lambda r: r.x < 0.0,

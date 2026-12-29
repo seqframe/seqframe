@@ -1,16 +1,13 @@
-"""The counting kernel's NULL semantics against the DataFusion path (#189).
+"""The group count's NULL semantics against the materialized groups (#189).
 
-`group_ordered(pred).first().count()` counts with the linear-scan kernel
-when `can_linear_scan` admits the predicate, and otherwise materializes the
-grouped table. The materialized count is the reference: the predicate is
-evaluated in SQL three-valued logic, and a row whose predicate is NULL starts
-a group. The kernel must decline a predicate before executing it or return
-the reference's count. `count()` falls back only when the kernel declines, so
-a wrong kernel count reaches the user.
+The materialized first rows are the reference: the predicate is evaluated in
+SQL three-valued logic, and a row whose predicate is NULL starts a group.
+`group_ordered(pred).first().count()` must return their number. It once had an
+evaluator of its own that did not (#189), removed in #578.
 
-The predicates are generated over NULL-bearing columns from leaves that
-cover every operator the kernel admits, combined with `&`, `|` and `~`, so
-that NULL meets each of them.
+The predicates are generated over NULL-bearing columns from leaves that cover
+the comparison, arithmetic and NULL operators, combined with `&`, `|` and `~`,
+so that NULL meets each of them.
 """
 
 from __future__ import annotations
@@ -140,9 +137,7 @@ def reference(t: SeqFrame, pred) -> int:
 
 
 def kernel(t: SeqFrame, pred):
-    """The kernel's count, or None when it declines the predicate before
-    executing. Any other error fails the test: the kernel admitted a
-    predicate it cannot evaluate."""
+    """The count, through the kernel entry `count()` calls."""
     return t._inner.group_ordered_count(t._capture_expr(pred))
 
 
@@ -162,7 +157,7 @@ def operators(node, found: set) -> set:
     return found
 
 
-def test_kernel_count_matches_reference_or_declines():
+def test_count_matches_reference():
     size = len(ROWS["x"][1])
     columns = {"i": pa.array(range(size), pa.int64())}
     columns.update({name: pa.array(values, dtype) for name, (dtype, values) in ROWS.items()})
@@ -172,15 +167,12 @@ def test_kernel_count_matches_reference_or_declines():
     for tree in trees():
         pred = build(tree)
         fast = kernel(t, pred)
-        if fast is None:
-            continue
         operators(t._capture_expr(pred), evaluated)
         expected = reference(t, pred)
         if fast != expected:
             mismatches.append(f"{show(tree)}: kernel={fast} reference={expected}")
     assert not mismatches, "\n".join(mismatches)
-    # The kernel counted predicates with every operator it admits, so the
-    # comparison was not vacuous for any of them.
+    # The predicates used every one of these operators.
     admitted = {"Eq", "Ne", "Gt", "Lt", "Ge", "Le", "And", "Or", "Add", "Sub", "Mul", "Div"}
     assert admitted | {"Not", "shift", "is_null", "is_not_null"} <= evaluated
 
@@ -227,8 +219,8 @@ def test_regressions_count_in_three_valued_logic(data_layout, name):
 @pytest.mark.parametrize("row_group_size", [1, 3, 1000])
 @pytest.mark.parametrize("name", REGRESSIONS)
 def test_regressions_on_sorted_parquet(tmp_path, row_group_size, name):
-    # The parallel Parquet count takes only fused predicates and hands these
-    # to the general linear-scan path.
+    # The parallel Parquet count takes only fused predicates, so the plan
+    # counts these.
     pred, expected = REGRESSIONS[name]
     path = str(tmp_path / "events.parquet")
     pq.write_table(regression_rows(), path, row_group_size=row_group_size)
