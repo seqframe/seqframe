@@ -187,6 +187,16 @@ def test_matrix_shape_separates_old_and_new_matrices():
     assert cb.matrix_shape(new) == "build-and-test (3.13) + build-and-test (3.14) + macos (3.13) + macos (3.14) + memory-harness"
 
 
+def test_matrix_shape_separates_the_runs_a_documentation_change_shortens():
+    def run(**conclusions):
+        return [{"name": name.replace("_", "-"), "conclusion": c} for name, c in conclusions.items()]
+
+    full = run(changes="success", docs_checks="skipped", build_and_test="success")
+    checks = run(changes="success", docs_checks="success", build_and_test="skipped")
+    neither = run(changes="success", docs_checks="skipped", build_and_test="skipped")
+    assert [cb.matrix_shape(r) for r in (full, checks, neither)] == ["build-and-test + changes", "changes + docs-checks", "changes"]
+
+
 def test_matrix_shape_separates_equal_sized_matrices_with_different_entries():
     # Swapping 3.13 for 3.15 keeps two entries per job, but not the matrix (R1-F2).
     old = [{"name": "build-and-test (3.13)"}, {"name": "build-and-test (3.14)"}]
@@ -228,7 +238,7 @@ def test_run_metrics_queue_execution_wall_feedback_and_minutes():
     ]
     m = cb.run_metrics(run, jobs)
     assert m["kind"] == "pr"
-    assert m["shape"] == "build-and-test (3.13) + macos (3.13) + platform-skips (3.13)"
+    assert m["shape"] == "build-and-test (3.13) + macos (3.13)"
     # The skipped job never started; the wall time ends with the last job that ran.
     assert m["wall_s"] == 636
     assert m["first_failure_s"] == 300
@@ -331,9 +341,9 @@ def log(*lines):
     return "\n".join(f"2026-11-30T10:00:{i % 60:02d}.0000000Z {line}" for i, line in enumerate(lines))
 
 
-def cache_step(key, *result):
+def cache_step(key, *result, action="actions/cache"):
     return [
-        "##[group]Run actions/cache@v6",
+        f"##[group]Run {action}@v6",
         "with:",
         "  path: target",
         f"  key: {key}",
@@ -397,6 +407,24 @@ def test_parse_job_log_reads_cold_and_partial_caches_and_what_was_saved():
     assert partial["cache"]["state"] == "partial"
     assert partial["cache"]["restored_bytes"] == 943718400
     assert cb.parse_job_log(log("##[group]Run true"))["cache"]["state"] is None
+
+
+@pytest.mark.parametrize(
+    ("result", "state"),
+    [
+        ("Cache restored from key: Linux-ubuntu24-py3.13-cargo-new", "exact"),
+        ("Cache restored from key: Linux-ubuntu24-py3.13-cargo-old", "partial"),
+        ("Cache not found for input keys: Linux-ubuntu24-py3.13-cargo-new, Linux-ubuntu24-py3.13-cargo-", "cold"),
+    ],
+    ids=["exact", "partial", "cold"],
+)
+def test_parse_job_log_reads_a_step_that_only_restores_the_cache(result, state):
+    # docs-checks restores build-and-test's entry, saves none and prints no
+    # `ci-metrics:` line, so its state comes from the action's log alone.
+    parsed = cb.parse_job_log(log(*cache_step("Linux-ubuntu24-py3.13-cargo-new", result, action="actions/cache/restore")))
+    assert parsed["cache"]["primary_key"] == "Linux-ubuntu24-py3.13-cargo-new"
+    assert parsed["cache"]["state"] == state
+    assert parsed["cache"]["saved"] is None
 
 
 def test_the_ci_metrics_line_decides_the_cache_state_and_gives_sizes():
@@ -1007,8 +1035,8 @@ class fake_github:
 
     101 pushed `main`, 102 the `cudf` branch, 103 a tag named `main`, and
     104 a ref whose logs have expired. Each run has a long job, whose log
-    shows no checkout, and a short one, whose log shows the checkout of the
-    run's head.
+    shows no checkout, a short one, whose log shows the checkout of the
+    run's head, and a skipped one, whose log nothing should ask for.
     """
 
     def __init__(self):
@@ -1035,7 +1063,8 @@ class fake_github:
             run_id = int(path.split("/")[-2])
             long = dict(job("build-and-test (3.13)", "2026-11-30T10:00:00Z", "2026-11-30T10:00:10Z", "2026-11-30T10:50:00Z"), id=run_id * 10)
             short = dict(job("platform-skips (3.13)", "2026-11-30T10:00:00Z", "2026-11-30T10:00:10Z", "2026-11-30T10:01:00Z"), id=run_id * 10 + 1)
-            return {"jobs": [long, short]}
+            skipped = dict(job("docs-checks", "2026-11-30T10:00:00Z", "2026-11-30T10:00:00Z", "2026-11-30T10:00:00Z", "skipped"), id=run_id * 10 + 2)
+            return {"jobs": [long, short, skipped]}
         if path.endswith("/artifacts"):
             return {"artifacts": []}
         if path.endswith("/logs"):
@@ -1102,6 +1131,8 @@ def test_collect_selects_each_push_as_the_kind_its_report_gives_it(tmp_path, mon
     logs = [u for u in fake.calls if u.endswith("/logs")]
     assert len(logs) == len(set(logs))
     assert (out / "logs" / "101" / "1010.txt").exists()
+    # A skipped job has none to download.
+    assert "/repos/o/r/actions/jobs/1010/logs" in logs and "/repos/o/r/actions/jobs/1012/logs" not in logs
 
 
 class fake_github_with_misleading_checkouts(fake_github):

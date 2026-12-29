@@ -1,12 +1,14 @@
 """ci.yml's `ci-gate` job and tools/ci_gate.py, which decides it (#442).
 
 The gate is the one check a ruleset would require for ci.yml. It must fail
-closed: pass only when every other job of the workflow succeeded, and fail
-when one failed, was cancelled, was skipped, ended with a result the gate
-does not know, or is missing from the results it was given. These tests run
+closed: pass only when every other job this change needs succeeded, and fail
+when one failed, was cancelled, was skipped without the change allowing it,
+ended with a result the gate does not know, or is missing from the results it
+was given. These tests run
 the tool on each of those results and read the workflow to check that the
-gate needs every job, runs whatever they ended with, and is told to expect
-exactly those jobs. They cannot replace a run on GitHub
+gate needs every job, runs whatever they ended with, is told to expect
+exactly those jobs, and passes a skip only for the jobs the `changes` job's
+decision skips. They cannot replace a run on GitHub
 (docs/CI_CHANGE_AWARE.md says what was observed there and what was not).
 """
 
@@ -34,15 +36,14 @@ JOBS = ["build-and-test", "memory-harness"]
 AFTER_GATE = {"ci-report"}
 
 
-def run(monkeypatch, capsys, needs, expect=JOBS, may_skip=(), summary: Path | None = None):
+def run(monkeypatch, capsys, needs, expect=JOBS, options=(), summary: Path | None = None):
     """The gate's exit status and output for NEEDS (a dict, or raw text)."""
     monkeypatch.setenv("NEEDS", needs if isinstance(needs, str) else json.dumps(needs))
     if summary is None:
         monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     else:
         monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    argv = ["--expect", *expect] + (["--may-skip", *may_skip] if may_skip else [])
-    status = gate.main(argv)
+    status = gate.main(["--expect", *expect, *options])
     out = capsys.readouterr()
     return status, out.out + out.err
 
@@ -55,7 +56,7 @@ def needs_with(**results: str) -> dict:
 def test_every_job_succeeding_passes(monkeypatch, capsys):
     status, out = run(monkeypatch, capsys, needs_with())
     assert status == 0
-    assert "all 2 jobs succeeded" in out
+    assert "2 jobs succeeded, 0 skipped" in out
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled", "skipped", "neutral", "timed_out", ""])
@@ -71,7 +72,7 @@ def test_a_failed_job_and_the_job_it_skipped_both_fail_the_gate(monkeypatch, cap
     status, out = run(monkeypatch, capsys, needs_with(build_and_test="failure", memory_harness="skipped"))
     assert status == 1
     assert "build-and-test: failure -- FAIL" in out
-    assert "memory-harness: skipped -- FAIL: skipped, and no policy allows" in out
+    assert "memory-harness: skipped -- FAIL: skipped, and this change does not allow it" in out
 
 
 def test_a_cancelled_run_fails(monkeypatch, capsys):
@@ -110,22 +111,90 @@ def test_unreadable_or_empty_results_fail(monkeypatch, capsys, raw):
     assert status == 1
 
 
-def test_a_skip_passes_only_for_a_job_allowed_to_skip(monkeypatch, capsys):
-    needs = needs_with(memory_harness="skipped")
-    assert run(monkeypatch, capsys, needs, may_skip=["memory-harness"])[0] == 0
-    assert run(monkeypatch, capsys, needs, may_skip=["build-and-test"])[0] == 1
+# The skips a decision allows, with the arguments ci.yml passes.
+
+
+def gate_words() -> list[str]:
+    """The arguments ci.yml passes to the gate."""
+    [line] = [line for line in gate_step(CI_YML) if line.startswith("run:")]
+    words = line.split()
+    assert words[:3] == ["run:", "python3", "tools/ci_gate.py"]
+    return words[3:]
+
+
+def ci_needs(decision: str | None, changes: str = "success", **results: str) -> dict:
+    """NEEDS of a ci.yml run: `decision`, and each other job's result, "skipped" unless given."""
+    outputs = {} if decision is None else {"decision": decision}
+    jobs = ("docs-checks", "build-and-test", "memory-harness")
+    return {
+        "changes": {"result": changes, "outputs": outputs},
+        **{job: {"result": results.get(job.replace("-", "_"), "skipped"), "outputs": {}} for job in jobs},
+    }
+
+
+def run_ci(monkeypatch, capsys, needs):
+    monkeypatch.setenv("NEEDS", json.dumps(needs))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    status = gate.main(gate_words())
+    out = capsys.readouterr()
+    return status, out.out + out.err
+
+
+# What each decision runs. Every other job of a passing run is skipped.
+RUNS = {
+    "full": {"build_and_test": "success", "memory_harness": "success"},
+    "docs-checks": {"docs_checks": "success"},
+    "docs-only": {},
+}
+
+
+@pytest.mark.parametrize("decision", RUNS)
+def test_a_run_of_the_jobs_its_decision_names_passes(monkeypatch, capsys, decision):
+    status, out = run_ci(monkeypatch, capsys, ci_needs(decision, **RUNS[decision]))
+    assert status == 0, out
+    assert f"decision: {decision}" in out
+
+
+@pytest.mark.parametrize("result", ["skipped", "failure", "cancelled"])
+@pytest.mark.parametrize(("decision", "job"), [(d, j) for d, jobs in RUNS.items() for j in jobs])
+def test_a_job_the_decision_names_must_succeed(monkeypatch, capsys, decision, job, result):
+    assert run_ci(monkeypatch, capsys, ci_needs(decision, **{**RUNS[decision], job: result}))[0] == 1
 
 
 @pytest.mark.parametrize("result", ["failure", "cancelled"])
 def test_a_job_allowed_to_skip_still_fails_when_it_ran_and_failed(monkeypatch, capsys, result):
-    needs = needs_with(memory_harness=result)
-    assert run(monkeypatch, capsys, needs, may_skip=["memory-harness"])[0] == 1
+    assert run_ci(monkeypatch, capsys, ci_needs("docs-only", memory_harness=result))[0] == 1
 
 
-def test_allowing_a_skip_of_a_job_it_does_not_expect_is_a_usage_error(monkeypatch, capsys):
-    status, out = run(monkeypatch, capsys, needs_with(), may_skip=["other"])
+@pytest.mark.parametrize("decision", [None, "", "docs", "full "])
+def test_an_unknown_or_missing_decision_allows_no_skip(monkeypatch, capsys, decision):
+    assert run_ci(monkeypatch, capsys, ci_needs(decision))[0] == 1
+    assert run_ci(monkeypatch, capsys, ci_needs(decision, **RUNS["full"]))[0] == 1
+
+
+@pytest.mark.parametrize("result", ["failure", "cancelled", "skipped"])
+def test_a_decision_job_that_did_not_succeed_allows_no_skip(monkeypatch, capsys, result):
+    # Its outputs do not count, even when it set one before it failed.
+    status, out = run_ci(monkeypatch, capsys, ci_needs("docs-only", changes=result))
+    assert status == 1
+    assert "build-and-test: skipped -- FAIL" in out
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (["--decision-job", "build-and-test", "--may-skip", "a=other"], "does not expect: other"),
+        (["--decision-job", "other"], "does not expect: other"),
+        (["--may-skip", "a=memory-harness"], "needs --decision-job"),
+        (["--decision-job", "build-and-test", "--may-skip", "memory-harness"], "not a DECISION=JOB"),
+        (["--decision-job", "build-and-test", "--may-skip", "a=memory-harness", "a=build-and-test"], "not a DECISION=JOB"),
+    ],
+    ids=["unexpected-job", "unexpected-decision-job", "no-decision-job", "no-decision", "repeated-decision"],
+)
+def test_a_policy_it_cannot_apply_is_a_usage_error(monkeypatch, capsys, options, message):
+    status, out = run(monkeypatch, capsys, needs_with(), options=options)
     assert status == 2
-    assert "does not expect: other" in out
+    assert message in out
 
 
 def test_the_step_summary_tables_every_job(monkeypatch, capsys, tmp_path):
@@ -206,13 +275,41 @@ def test_a_job_after_the_gate_needs_nothing_else_and_nothing_needs_it():
         assert not any(job in needs_of(keys) for keys in workflow.values())
 
 
-def test_the_gate_expects_exactly_the_jobs_it_needs_and_allows_no_skip():
-    needs = [name.strip() for name in jobs(CI_YML)[GATE]["needs"].strip("[]").split(",")]
-    run_line = next(line for line in gate_step(CI_YML) if line.startswith("run:"))
-    words = run_line.split()
-    assert words[:4] == ["run:", "python3", "tools/ci_gate.py", "--expect"]
-    assert words[4:] == needs
-    assert "--may-skip" not in run_line
+def options() -> dict[str, list[str]]:
+    """The gate's arguments in ci.yml by option."""
+    found: dict[str, list[str]] = {}
+    for word in gate_words():
+        if word.startswith("--"):
+            current = found.setdefault(word, [])
+        else:
+            current.append(word)
+    return found
+
+
+def test_the_gate_expects_exactly_the_jobs_it_needs():
+    assert options()["--expect"] == needs_of(jobs(CI_YML)[GATE])
+
+
+def test_the_gate_allows_exactly_the_skips_the_jobs_conditions_make():
+    # A job with no `if` always runs; one whose `if` names a decision runs on
+    # that decision alone. No other condition is allowed: the gate could not
+    # tell the skip it makes from one the change allows.
+    workflow = jobs(CI_YML)
+    runs_on = {}
+    for job in options()["--expect"]:
+        condition = workflow[job].get("if")
+        if condition is None:
+            assert job == "changes"
+            continue
+        match = re.fullmatch(r"needs\.changes\.outputs\.decision == '([a-z-]+)'", condition)
+        assert match, f"{job}: {condition}"
+        assert needs_of(workflow[job]) == ["changes"]
+        runs_on[job] = match[1]
+    allowed = gate.policy(options()["--may-skip"])
+    assert set(allowed) == set(RUNS)
+    for decision, skipped in allowed.items():
+        assert sorted(skipped) == sorted(job for job, on in runs_on.items() if on != decision), decision
+    assert options()["--decision-job"] == ["changes"]
 
 
 def test_the_gate_runs_whatever_its_jobs_ended_with():

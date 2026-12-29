@@ -78,7 +78,7 @@ RUST_JOBS = [job for job, steps in CI_JOBS.items() if any(builds_rust(step) for 
 
 
 def test_the_jobs_that_build_rust_are_the_ones_expected():
-    assert RUST_JOBS == ["build-and-test", "memory-harness", "linux", "macos"]
+    assert RUST_JOBS == ["docs-checks", "build-and-test", "memory-harness", "linux", "macos"]
 
 
 @pytest.mark.parametrize("job", RUST_JOBS)

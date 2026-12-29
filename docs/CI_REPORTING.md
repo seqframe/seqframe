@@ -55,16 +55,20 @@ the failed jobs may list only the jobs it re-ran. So the list is checked
 against evidence covering the whole run: every job the checked-out
 `ci.yml` names must have a job in it, and for a re-run every job name of
 the run's earlier attempts (the run's jobs read with `filter=all`, one more
-request) must be in it too. An attempt that lacks one, or that lists a job
-carried over from an earlier attempt, is `partial`; a re-run whose earlier
-jobs could not be read is `unknown`. Either has no run-level figures, and
-`missing_jobs` and `attempt_note` in `run.json` say why.
+request) must be in it too, except a job that was skipped there, since a
+skipped matrix job is listed without its matrix values. An attempt that
+lacks one, or that lists a job carried over from an earlier attempt, is
+`partial`; a re-run whose earlier jobs could not be read is `unknown`.
+Either has no run-level figures, and `missing_jobs` and `attempt_note` in
+`run.json` say why. A skipped job is still listed, so a run whose suite the
+`changes` job skipped (`docs/CI_CHANGE_AWARE.md`) is `full`.
 
 ## Cohorts and the regression rule
 
 A run is compared only with runs of its cohort: the same workflow, the same
 run kind (push to `main`, pull request, ...), the same matrix identity (the
-sorted job names, as in `docs/CI_BASELINE.md`) and the same cache class
+sorted names of the jobs that ran, as in `docs/CI_BASELINE.md`, so the
+short runs of documentation changes are a cohort of their own) and the same cache class
 (`exact`, `partial`, `cold`, `unknown`). A cold-cache run is never measured
 against warm ones, and adding a job or a Python version starts a new cohort
 instead of reading as a regression.
@@ -110,8 +114,12 @@ complete only when its job ran in this attempt, its test step succeeded
 upload step succeeded, an artifact of its name exists and was uploaded
 after its job started (so it is not an earlier attempt's), and that
 artifact was read and records no collection error. A run's inventory is
-complete only when its attempt ran every job and every expected suite has
-that evidence.
+complete only when its attempt ran every job, no job that uploads a suite
+was skipped and every expected suite has that evidence. A skipped job is no
+problem of the run: its log is not asked for and no report is expected of
+it. The trend lists the reference's suites as not compared because that job
+was skipped, so the short run of a documentation change on `main` never
+becomes the reference below.
 
 The inventory is compared with the latest earlier `main` run whose
 inventory is complete, which is what a pull request is about to change,

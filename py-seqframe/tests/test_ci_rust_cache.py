@@ -93,7 +93,7 @@ JOBS = workflow_steps(CI_YML)
 
 
 def cargo_caches() -> list[tuple[str, int, dict]]:
-    """Every actions/cache step that saves a cargo target directory: (job, index, step)."""
+    """Every actions/cache step for a cargo target directory: (job, index, step)."""
     found = []
     for job, steps in JOBS.items():
         for i, step in enumerate(steps):
@@ -107,9 +107,19 @@ CACHE_JOBS = [job for job, _, _ in CACHES]
 
 
 def test_the_parser_reads_the_workflow():
-    assert set(JOBS) == {"build-and-test", "memory-harness", "ci-gate", "ci-report"}
+    assert set(JOBS) == {"changes", "docs-checks", "build-and-test", "memory-harness", "ci-gate", "ci-report"}
     assert all(step.get("name") or step.get("uses") for steps in JOBS.values() for step in steps)
-    assert CACHE_JOBS == ["build-and-test", "memory-harness"]
+    assert CACHE_JOBS == ["docs-checks", "build-and-test", "memory-harness"]
+
+
+def test_docs_checks_restores_the_build_job_s_entry_and_saves_none():
+    # It builds less than build-and-test, so an entry it saved under the
+    # shared key would leave that job to rebuild the rest on every run.
+    steps = {job: step for job, _, step in CACHES}
+    assert steps["docs-checks"]["uses"].startswith("actions/cache/restore@")
+    build = steps["build-and-test"]["with"]
+    for key in ("key", "restore-keys"):
+        assert steps["docs-checks"]["with"][key] == build[key].replace("${{ matrix.python-version }}", "3.13")
 
 
 def test_the_parser_reads_block_scalars_and_mappings():

@@ -293,10 +293,13 @@ def expected_suites(jobs: list[dict[str, Any]], specs: dict[str, dict[str, Any]]
     A matrix job's API name is `family (v1, v2)`, its matrix values in the
     order the workflow declares the keys, which fill in the artifact's and
     the steps' names. Each entry: `suite` (None when the name cannot be
-    filled in), `template`, `job` (the API job) and the two step names.
+    filled in), `template`, `job` (the API job) and the two step names. A
+    skipped job should have uploaded none (`skipped_suite_jobs`).
     """
     out = []
     for job in jobs:
+        if job.get("conclusion") == "skipped":
+            continue
         family = cb.job_family(job["name"])
         spec = specs.get(family)
         if not spec or not spec["suites"]:
@@ -315,6 +318,16 @@ def expected_suites(jobs: list[dict[str, Any]], specs: dict[str, dict[str, Any]]
                 }
             )
     return out
+
+
+def skipped_suite_jobs(jobs: list[dict[str, Any]], specs: dict[str, dict[str, Any]]) -> list[str]:
+    """The names of the attempt's skipped jobs that upload JUnit reports when they run.
+
+    GitHub skips a matrix job before it expands the matrix, so the job is
+    listed once, under its id, and which reports it would have uploaded
+    cannot be named. The skip is therefore recorded per job, not per suite.
+    """
+    return sorted(j["name"] for j in jobs if j.get("conclusion") == "skipped" and (specs.get(cb.job_family(j["name"])) or {}).get("suites"))
 
 
 def suite_evidence(
@@ -608,8 +621,10 @@ def missing_jobs(
     the workflow file names (`needs`, read from the same commit) must have
     a job of that family in the list, and, for a re-run, every job name of
     the run's earlier attempts (`run_jobs`, the run's jobs with
-    `filter=all`) must be in it too. A re-run without `run_jobs` cannot be
-    checked, so it gives None.
+    `filter=all`) must be in it too, except a job skipped there: a skipped
+    matrix job is listed under its id alone, a name the re-run that runs it
+    does not have. A re-run without `run_jobs` cannot be checked, so it
+    gives None.
     """
     names = {j["name"] for j in jobs}
     families = {cb.job_family(n) for n in names}
@@ -617,7 +632,9 @@ def missing_jobs(
     if attempt not in (None, 1):
         if run_jobs is None:
             return None
-        missing |= {j["name"] for j in run_jobs if j.get("run_attempt") != attempt and j.get("name") not in names}
+        missing |= {
+            j["name"] for j in run_jobs if j.get("run_attempt") != attempt and j.get("conclusion") != "skipped" and j.get("name") not in names
+        }
     return sorted(missing)
 
 
@@ -783,10 +800,13 @@ def _inventory_state(
     """Each suite's evidence of a complete report, and whether the run's inventory is complete.
 
     The inventory is complete only when the attempt ran every job
-    (`attempt_scope` "full"), the workflow's expected reports were read and
-    every expected suite, and every report the run holds, has evidence of a
+    (`attempt_scope` "full"), the workflow's expected reports were read, no
+    job that uploads one was skipped (`skipped_suite_jobs`) and every
+    expected suite, and every report the run holds, has evidence of a
     complete report (`suite_evidence`). A suite is never taken as complete
-    from the run's conclusion or from the mere presence of its report.
+    from the run's conclusion or from the mere presence of its report. So
+    the short run of a documentation change is never complete, and never
+    the reference a later run is compared with.
     """
     reasons = []
     if scope != "full":
@@ -798,6 +818,7 @@ def _inventory_state(
         }
         reasons.append("the workflow file's test reports were not read, so which suites to expect is unknown")
     else:
+        reasons += [f"{name} was skipped" for name in skipped_suite_jobs(jobs, specs)]
         carried = {row["id"] for row in rows if row.get("carried_over")}
         evidence, problems = suite_evidence(jobs, specs, suites, reports, carried)
         reasons += problems
@@ -1628,7 +1649,7 @@ def _paged(gh: Any, url: str, key: str, max_pages: int = 10) -> list[dict[str, A
 
 
 def read_run(gh: Any, repo: str, run_id: int, attempt: int) -> dict[str, Any]:
-    """The attempt's run record, jobs, completed jobs' logs and JUnit suites, and what could not be read.
+    """The attempt's run record, jobs, the logs of the jobs that ran and JUnit suites, and what could not be read.
 
     For a re-run it also reads the jobs of every attempt (`filter=all`),
     which `missing_jobs` checks the attempt's own list against.
@@ -1644,7 +1665,8 @@ def read_run(gh: Any, repo: str, run_id: int, attempt: int) -> dict[str, Any]:
             problems.append(f"no job list of the run's earlier attempts: HTTP {e.code}")
     logs: dict[Any, str | None] = {}
     for job in jobs:
-        if job.get("status") != "completed":
+        # A skipped job has no log: GitHub answers 404, which is no problem of the run.
+        if job.get("status") != "completed" or job.get("conclusion") == "skipped":
             continue
         try:
             logs[job["id"]] = gh.request(f"/repos/{repo}/actions/jobs/{job['id']}/logs", raw=True).decode("utf-8", errors="replace")

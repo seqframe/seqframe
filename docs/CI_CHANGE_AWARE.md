@@ -11,31 +11,31 @@ design and the evidence against adopting one.
 
 This page records what was done, after the fact:
 
-- `ci.yml` has a `ci-gate` job that passes only when every other job
-  succeeded. Since 2026-12-17 it is the one check `main` requires
-  ("Required" below).
+- `ci.yml` has a `ci-gate` job that passes only when every other job the
+  change needs succeeded. Since 2026-12-17 it is the one check `main`
+  requires ("Required" below).
 - On 2026-12-26 the owner moved the macOS jobs out of `ci.yml`, and so out
   of the gate ("macOS runs outside the gate" below).
-- No job is skipped on any change. Every job of `ci.yml` is an approved
-  gate, so a skip policy needs the owner's approval, and the evidence below
-  says the saving would be small. That is the no-go.
-- `tools/ci_changes.py` holds the path rules a skip policy would use, with
-  tests, and measures them against `main`'s history.
-  `tools/pytest_file_audit.py` checks them against the files a test run
-  actually opens.
+- Until 2026-12-28 no job was skipped on any change, because every job is an
+  approved gate and the saving looked small. On that day the owner approved
+  skipping them for changes to documentation alone, so that such pull
+  requests merge sooner ("What a documentation change runs" below).
+- `tools/ci_changes.py` holds the path rules that decide it, with tests, and
+  measures them against `main`'s history. `tools/pytest_file_audit.py`
+  checks them against the files the tests open, wherever CI runs the tests.
 
 ## The gate
 
-`ci-gate` needs `build-and-test` and `memory-harness` (and, until
-2026-12-26, `macos` and `platform-skips`), runs with `if: always()`, and hands GitHub's `needs`
-context to `tools/ci_gate.py` with the list of jobs it expects:
+`ci-gate` needs every other job but `ci-report`, runs with `if: always()`,
+and hands GitHub's `needs` context to `tools/ci_gate.py` with the list of
+jobs it expects and the jobs each decision of `changes` skips:
 
 | A job's result | Gate |
 | --- | --- |
 | `success` | passes, if every other job passes too |
 | `failure` | fails |
 | `cancelled` | fails |
-| `skipped` | fails; `--may-skip JOB` would allow it, and `ci.yml` passes none |
+| `skipped` | passes only if `changes` succeeded and its decision skips this job (`--may-skip`), else fails |
 | anything else, or none | fails |
 | missing from `needs` | fails |
 | in `needs` but not expected | fails: the gate's two lists disagree |
@@ -44,7 +44,8 @@ context to `tools/ci_gate.py` with the list of jobs it expects:
 a skipped required check does not block a merge. Without `always()`, a
 failure in any job the gate needs would skip the gate, and a required gate
 would then read as passing. With it, the gate runs on every run, cancelled
-ones included, and turns every result other than `success` into a failure.
+ones included, and turns every result other than `success` into a failure, except
+a skip the change's own decision allows.
 
 **Why two lists.** `needs` decides what the gate waits for and what GitHub
 reports to it; `--expect` is what the tool demands to see. A job added to
@@ -159,7 +160,76 @@ the gate never required it. A change to the build of the macOS wheel is
 therefore rehearsed by a manual run of `release.yml` on its branch, which
 builds and tests every platform and publishes nothing.
 
-## Why no job is skipped
+## What a documentation change runs
+
+The owner approved this on 2026-12-28. The `changes` job sorts the changed
+paths by the rules below, and its decision picks the jobs:
+
+| Decision | When | Jobs beside `changes` and `ci-gate` |
+| --- | --- | --- |
+| `docs-only` | every path is documentation no check reads | none |
+| `docs-checks` | every path is documentation, and tests read some of it or the change removes some of it | `docs-checks` |
+| `full` | anything else, or anything unclear | `build-and-test`, `memory-harness` |
+
+**Why a job for the middle case.** Half of the documentation pull requests
+touch a page a test reads: the reference, the known limitations, the v0.5 proposal or
+the README. Of the 73 commits on `main` from 2026-11-28 to 2026-12-28, 6 are
+`docs-only` and 6 more `docs-checks`. Skipping only the first group would
+leave half of these pull requests waiting for the whole suite, and skipping
+the second without its tests would merge a stale generated page or a broken
+README example. `docs-checks` builds the extension from `build-and-test`'s
+cargo cache and runs the tests in `DOCS_TESTS` (`tools/ci_changes.py`), whose
+440 tests take under 20 s locally with four workers. With a cold cache the
+build still takes 10-15 minutes. A pull request that changes `README.md` also starts
+`release.yml`, as before; the gate does not wait for it.
+
+**How it fails closed.** An empty change, an unknown path, a diff git cannot
+produce and any event other than a pull request or a push are `full`. If
+`changes` itself fails, the jobs that need it are skipped and the gate,
+which then allows no skip, fails. A pull request's diff is its merge commit
+against the base it would merge into; a push to `main` is compared with the
+commit before it, and a push of several commits is `full`, since the shallow
+checkout lacks its base. Each skip is a job's `if`, never a `paths-ignore` on
+the workflow: a workflow that does not run leaves a required check pending
+forever.
+
+**How the rules stay true.** A new test that reads a page would otherwise be
+skipped, silently, by every later change to that page. So each full run
+records which test opened which tracked file, and the audit after the suite
+fails when a test read a page the rules call unread, or read a page they call
+read without being in `DOCS_TESTS`. The pull request that adds such a test
+fails there and updates the rules. The audit sees only Python's `open`: a
+file a Rust test compiles in is found by `test_ci_changes.py` instead
+(`trade-offs.md`, which `src/rule_inventory.rs` includes, is `full` for that
+reason), and a page read only by a subprocess is still found by review alone.
+`docs-checks` runs the same audit: an edit to a page the tests read can add a
+link to an anchor of an unread page, which the link test then opens. Without
+the audit that pull request would pass, and the next full run would fail.
+
+**Removed pages.** The link test in `test_api_reference.py` only asks whether
+a link's target exists, which opens nothing, so the audit cannot see that it
+depends on a page such as `docs/USER_MODEL.md`. Removing a page no check
+reads, or renaming it, is therefore `docs-checks` and not `docs-only`, linked
+or not. Working out which pages are linked would let a few removals skip the
+tests, but would repeat the test's link parsing in the rules, and removals
+are rare: this rule changes the decision for none of the 73 commits above. A
+new test outside
+`DOCS_TESTS` that only asks whether a page exists is left to review.
+
+**What is given up.** A documentation change is tested on Python 3.13 only,
+and formatting, clippy, pyright, the tutorials and the memory harness do not
+run on it. None of them reads the paths the rules call documentation.
+
+A merge queue would need a `merge_group` trigger first: without one the
+required `ci-gate` never reports for the queue. That fails closed, but it
+blocks every merge.
+
+## Why no job was skipped before
+
+This section is the argument of 2026-12-08 against a skip, kept as it was
+made. The owner's decision above replaces its conclusion; its warning about
+misjudged documentation is why the audit now runs in CI.
+
 
 The jobs and what approved them, when this was written; the two macOS rows
 are in `macos.yml` now:
@@ -209,31 +279,35 @@ every later change to that page skip the test that reads it, silently.
 
 `tools/ci_changes.py` sorts each path by the first rule it matches:
 
-- **Documentation no check reads** (`docs-only`): Markdown under `docs/`
-  except the pages below, `CHANGELOG.md`, `CONTRIBUTING.md`,
+- **Documentation no check reads**: Markdown under `docs/` except the pages
+  below and under `skills/`, `CHANGELOG.md`, `CONTRIBUTING.md`,
   `CODE_OF_CONDUCT.md`, `SECURITY.md`, `AGENTS.md`, `CLAUDE.md`, and the
   issue forms in `.github/ISSUE_TEMPLATE/`.
-- **Documentation a check reads** (`full`): `docs/proposals/v0.5/contract/`
-  and `docs/proposals/v0.5/review/impact-map.md` (the literal grid's
-  contract test), the rest of `docs/proposals/v0.5/` (the API inventory
-  `tools/api_reference.py` reads, and the anchors `docs/api.md` links to),
-  `docs/reference/` (the generated API reference and support matrix and the
-  known limitations, #327), `docs/api.md`, `docs/api.cn.md` and
-  `docs/README.md` (their links are checked), `docs/archive/` (checked to
-  stay frozen), `README.md` (long description, Quickstart,
-  `test_release_tools.py`, links), `LICENSE` (packaged).
+- **Documentation tests read**: `docs/proposals/v0.5/` (the literal grid's
+  contract test, the API inventory `tools/api_reference.py` reads, and the
+  anchors `docs/api.md` links to), `docs/reference/` (the generated API
+  reference and support matrix and the known limitations, #327),
+  `docs/api.md`, `docs/api.cn.md` and `docs/README.md` (their links are
+  checked), `docs/archive/` (checked to stay frozen) and `README.md`
+  (Quickstart, Installation line, links).
 - **Everything else** (`full`): source, the Python package and its stubs
   and tests, `Cargo.toml`, `pyproject.toml`, `pyrightconfig.json`, both
   lockfiles, workflows, `tools/` (CI runs them and tests load them),
   `tutorials/` (executed, and their Markdown checked), `benchmarks/`,
-  `examples/` and `data/` (tests load or run them), and any path no rule
-  names, such as a new top-level file or a non-Markdown file under `docs/`.
+  `examples/` and `data/` (tests load or run them, some of their Markdown
+  included), `LICENSE` (packaged),
+  `docs/proposals/v0.5/review/trade-offs.md` (compiled into a Rust test),
+  and any path no rule names, such as a new top-level file or a non-Markdown
+  file under `docs/`.
 
-A change is `docs-only` only when every path is in the first group. A
-change with no paths, a mix, or a diff git cannot produce (an all-zero
+A change is `docs-only` only when every path is in the first group, and
+`docs-checks` when every path is in the first two, or when all are in the
+first and the change removes one. A
+change with no paths, one with any other path, or a diff git cannot produce (an all-zero
 base, as a new branch's push has, or a commit the checkout lacks) is
 `full`. The diff splits renames (`--no-renames`), so moving a source file
-into `docs/` counts the source path it removes. Paths are read
+into `docs/` counts the source path it removes, and renaming a page counts
+as removing its old name. Paths are read
 NUL-separated, so a name with quotes or tabs is read whole.
 
 **How the documentation dependencies were audited.** By reading: every
@@ -243,7 +317,7 @@ running: `tools/pytest_file_audit.py` records every tracked file a test
 process opens through Python, and `ci_changes.py audit` fails if any of
 them is on the documentation list.
 
-The run behind this page: the whole Python suite (`pytest py-seqframe/tests/
+The first such run, before CI made one on every full run: the whole Python suite (`pytest py-seqframe/tests/
 -n 6`, the memory harness deselected as by default) and `pytest
 tutorials/`, on Linux with Python 3.13, on 2026-12-08, at `cb73981` with
 this change applied. Its processes opened 391 tracked files. The only
@@ -267,33 +341,6 @@ read data files natively, and a subprocess (a notebook kernel, an example
 script a test runs) is not hooked; all of those read paths outside the
 documentation list today, which the reading audit covers.
 
-## If the owner approves a skip
-
-This is the design the rules are written for; none of it is in `ci.yml`.
-
-1. A `changes` job runs first. On `pull_request` it checks out the merge
-   commit with `fetch-depth: 2` and runs `ci_changes.py diff HEAD^1 HEAD`,
-   the change against the base it would merge into. On a push to `main` it
-   diffs `github.event.before` against the pushed commit. Any other event
-   (a manual run, a merge queue's `merge_group`, a tag) is `full`, and so
-   is any error. Fork pull requests need nothing more: the diff needs no
-   token.
-2. Each job the owner allows to skip gets
-   `if: needs.changes.outputs.decision == 'full'`. A skip is per job, never
-   a `paths-ignore` on the workflow: a workflow that does not run leaves a
-   required check pending forever.
-3. The gate needs `changes` too and passes `--may-skip` for those jobs only
-   when the decision is `docs-only`. A failed `changes` job fails the gate,
-   and the jobs it would have fed are skipped without being allowed to.
-4. The file audit runs on every full run of `main`, so that a test that
-   starts reading a page on the documentation list fails CI instead of
-   being skipped by it later.
-
-A merge queue is the other thing to settle first: `ci.yml` has no
-`merge_group` trigger, so a queue requiring `ci-gate` would wait for a
-check that never reports. That fails closed, but it blocks every merge
-until the trigger is added.
-
 ## Faster feedback without skipping
 
 The first signal a pull request gets today is the first job that fails.
@@ -312,6 +359,10 @@ measure once someone proposes the job.
 
 ## Not yet observed on GitHub
 
+- The skip itself: how long a `docs-only` and a `docs-checks` run take, and
+  that the gate passes on each. GitHub documents that a job's `if` is
+  evaluated before its matrix, so a skipped `build-and-test` should be one
+  skipped job rather than one per Python version.
 - The gate's behaviour on a real run: passing on a green run, failing on a
   run where a job failed or was cancelled. GitHub's `needs` for a matrix
   job is one result for all its entries (`failure` if any failed); that is
@@ -327,6 +378,6 @@ measure once someone proposes the job.
    ruleset change, because the gate's lists move with the workflow.
    Decided on 2026-12-17: `ci-gate` alone ("Required" above).
 2. Whether any job may skip on a documentation-only change. The
-   recommendation is no, for now: at one or two pull requests a month the
-   saving is small, and the history shows checks starting to read pages
-   that were documentation no check read before.
+   recommendation was no, for the reasons under "Why no job was skipped
+   before". Decided on 2026-12-28: skip them ("What a documentation change
+   runs").
