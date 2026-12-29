@@ -455,6 +455,22 @@ def test_a_rerun_of_every_job_is_full():
     assert s["attempt_scope"] == "full" and s["missing_jobs"] == [] and s["wall_s"] == 1860
 
 
+def test_a_rerun_that_runs_a_matrix_job_skipped_before_is_full():
+    # `changes` failed, so the jobs that need it were skipped, the matrix job
+    # under its id alone; the re-run runs every job, under the matrix names.
+    run = run_record(attempt=2)
+    run["run_started_at"] = at(0)
+    first = [
+        job(21, "changes", 1, 3, "failure", steps=[]),
+        *(job(22 + i, name, 3, 3, "skipped", steps=[]) for i, name in enumerate(["docs-checks", "build-and-test", "memory-harness"])),
+        job(28, "ci-gate", 5, 10, "failure", steps=[]),
+    ]
+    again = ci_jobs()
+    run_jobs = [{**j, "run_attempt": 1} for j in first] + [{**j, "run_attempt": 2} for j in again]
+    s = cr.summarise_run(run, again, {}, {}, NEEDS, run_jobs=run_jobs)
+    assert s["attempt_scope"] == "full" and s["missing_jobs"] == []
+
+
 def test_an_incomplete_attempt_is_never_a_baseline():
     past = history(6)
     for h in past:
@@ -1337,7 +1353,7 @@ def fake(history_runs=6, wall_end=1800):
     run = run_record()
     jobs = ci_jobs(wall_end)
     logs = {j["id"]: metrics_log(ref="refs/pull/7/merge", sha=run["head_sha"]) for j in jobs[:5]}
-    logs.update({6: "", 7: "", 8: None})
+    logs.update({6: "", 7: None, 8: None})  # docs-checks was skipped, so it has no log.
     arts = [{"name": "cargo-timings-linux", "expired": False, "created_at": at(1500), "archive_download_url": "blob:timings"}]
     blobs = {}
     for e in cr.expected_suites(jobs, SPECS):
@@ -1424,6 +1440,56 @@ def test_run_of_a_green_run_with_every_report_is_complete(tmp_path, monkeypatch)
     assert cr.run_command(args(tmp_path), gh) == 0
     s = json.loads((tmp_path / "out" / "run.json").read_text())
     assert s["inventory"]["complete"] is True and sorted(s["suites"]) == EXPECTED
+
+
+def short_jobs(decision):
+    """A run of a documentation change: the suite's jobs skipped, the matrix job listed once, under its id."""
+    return [
+        job(1, "changes", 1, 3, steps=[]),
+        job(2, "docs-checks", 5, 300, steps=[]) if decision == "docs-checks" else job(2, "docs-checks", 3, 3, "skipped", steps=[]),
+        job(3, "build-and-test", 3, 3, "skipped", steps=[]),
+        job(4, "memory-harness", 3, 3, "skipped", steps=[]),
+        job(8, "ci-gate", 310, 320, steps=[]),
+        job(9, "ci-report", 325, 325, status="in_progress", steps=[]),
+    ]
+
+
+@pytest.mark.parametrize("decision", ["docs-only", "docs-checks"])
+def test_run_reports_the_jobs_a_documentation_change_skips_as_skipped(tmp_path, monkeypatch, decision):
+    # A skipped job has no log and owes no report: neither is a problem of
+    # the run, and the trend says the job was skipped, not that a report of
+    # it is missing or that its name could not be worked out.
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    gh = fake()
+    gh.jobs = short_jobs(decision)
+    ran = {j["id"] for j in gh.jobs if j["conclusion"] == "success"}
+    gh.logs = {jid: "" for jid in ran}
+    gh.artifacts = []
+    reference = main_run(50, "2026-11-25T10:00:00Z")
+    gh.history.append(artifact(50, "2026-11-25T11:00:00Z", branch="main"))
+    gh.blobs[gh.history[-1]["archive_download_url"]] = zipped("run.json", json.dumps(reference))
+    assert cr.run_command(args(tmp_path), gh) == 0
+    s = json.loads((tmp_path / "out" / "run.json").read_text())
+    assert s["problems"] == [] and s["conclusion"] == "success" and s["attempt_scope"] == "full"
+    assert {int(url.split("/")[-2]) for url in gh.urls if url.endswith("/logs")} == ran
+    assert s["inventory"]["reasons"] == ["build-and-test was skipped", "memory-harness was skipped"]
+    assert cr.unknown_suite_times(s) == {}
+    t = json.loads((tmp_path / "out" / "trend.json").read_text())
+    assert t["inventory_reference"] == 50 and t["inventory"] == []
+    assert {u["suite"]: u["reason"] for u in t["inventory_unavailable"]} == dict.fromkeys(EXPECTED, "build-and-test was skipped; memory-harness was skipped")
+    text = (tmp_path / "out" / "trend.md").read_text()
+    assert "Test time unknown" not in text and "fewer tests" not in text
+
+
+@pytest.mark.parametrize("decision", ["docs-only", "docs-checks"])
+def test_a_short_main_run_never_replaces_the_inventory_reference(decision):
+    full = main_run(1, "2026-11-01T10:00:00Z")
+    run = run_record(2, "push", "main", created="2026-11-02T10:00:00Z")
+    logs = {1: metrics_log(ref="refs/heads/main", sha=run["head_sha"])}
+    short = cr.summarise_run(run, short_jobs(decision), logs, {}, NEEDS, reports={}, specs=SPECS)
+    assert short["kind"] == "main" and short["inventory"]["complete"] is False
+    assert cr.inventory_reference(summary(), [short, full])["run_id"] == 1
+    assert cr.inventory_reference(summary(), [short]) is None
 
 
 def test_run_keeps_an_unreadable_history_summary_as_unread_evidence(tmp_path, monkeypatch):

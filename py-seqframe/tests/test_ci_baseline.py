@@ -1035,8 +1035,8 @@ class fake_github:
 
     101 pushed `main`, 102 the `cudf` branch, 103 a tag named `main`, and
     104 a ref whose logs have expired. Each run has a long job, whose log
-    shows no checkout, and a short one, whose log shows the checkout of the
-    run's head.
+    shows no checkout, a short one, whose log shows the checkout of the
+    run's head, and a skipped one, whose log nothing should ask for.
     """
 
     def __init__(self):
@@ -1063,7 +1063,8 @@ class fake_github:
             run_id = int(path.split("/")[-2])
             long = dict(job("build-and-test (3.13)", "2026-11-30T10:00:00Z", "2026-11-30T10:00:10Z", "2026-11-30T10:50:00Z"), id=run_id * 10)
             short = dict(job("platform-skips (3.13)", "2026-11-30T10:00:00Z", "2026-11-30T10:00:10Z", "2026-11-30T10:01:00Z"), id=run_id * 10 + 1)
-            return {"jobs": [long, short]}
+            skipped = dict(job("docs-checks", "2026-11-30T10:00:00Z", "2026-11-30T10:00:00Z", "2026-11-30T10:00:00Z", "skipped"), id=run_id * 10 + 2)
+            return {"jobs": [long, short, skipped]}
         if path.endswith("/artifacts"):
             return {"artifacts": []}
         if path.endswith("/logs"):
@@ -1130,6 +1131,8 @@ def test_collect_selects_each_push_as_the_kind_its_report_gives_it(tmp_path, mon
     logs = [u for u in fake.calls if u.endswith("/logs")]
     assert len(logs) == len(set(logs))
     assert (out / "logs" / "101" / "1010.txt").exists()
+    # A skipped job has none to download.
+    assert "/repos/o/r/actions/jobs/1010/logs" in logs and "/repos/o/r/actions/jobs/1012/logs" not in logs
 
 
 class fake_github_with_misleading_checkouts(fake_github):

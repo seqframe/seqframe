@@ -1335,6 +1335,8 @@ def collect(args: argparse.Namespace) -> int:
             (out / "runs" / f"{run['id']}.json").write_text(json.dumps(record, indent=1))
             log_dir = out / "logs" / str(run["id"])
             for job in jobs:
+                if job.get("conclusion") == "skipped":
+                    continue  # It has no log.
                 # With --no-logs only the logs read as evidence are kept.
                 if args.no_logs and not files.has_log(run["id"], job["id"]):
                     continue
