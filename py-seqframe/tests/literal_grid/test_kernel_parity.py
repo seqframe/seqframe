@@ -1,8 +1,7 @@
-"""The linear-scan kernel against the materialized group count.
+"""The group count against the materialized groups.
 
-``group_ordered(pred).first().count()`` runs the linear-scan kernel when the
-predicate is eligible and otherwise materializes. The reference is the
-materialized count. Every (table, column, literal, predicate) must agree,
+``group_ordered(pred).first().count()`` computes only where groups start
+(#578). The reference is the materialized first rows. Every (table, column, literal, predicate) must agree,
 except the cells of an open issue, which are pinned in ``KNOWN`` so that a
 fix or a new divergence both show. None is pinned now: the NULL cells agree
 since #189's fix, and the Float64 ``-0.0`` cells since #244's.

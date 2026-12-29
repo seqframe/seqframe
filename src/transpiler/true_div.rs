@@ -3,8 +3,8 @@
 //! DataFusion's `/` on two integer operands truncates toward zero and keeps
 //! an integer type: `7 / 2 == 3`, where Python's `7 / 2 == 3.5`. Every
 //! evaluator that runs `/` on two integers goes through this module (the
-//! `true_div` UDF in DataFusion plans, [`true_div_arrays`] in the linear-scan
-//! and search_pattern evaluators), so the semantics are defined once:
+//! `true_div` UDF in DataFusion plans, [`true_div_arrays`] in the
+//! search_pattern evaluator), so the semantics are defined once:
 //!
 //! - The result is Float64: the exact quotient rounded once to the nearest
 //!   binary64, as CPython's `int / int` rounds it. Operands beyond 2^53 are

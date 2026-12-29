@@ -228,13 +228,11 @@ fn process_chunk_session_count(
 /// 4. total = Σ(chunk internal counts) + seam boundaries.
 ///
 /// Returns `Ok(None)` when the predicate is unsupported; the caller counts
-/// through the general linear-scan path instead. `parquet_path` is the one
-/// local file the table lists (`source::ParquetSource`); a failure to open
-/// or read it is an error. A directory, a glob or a URL (a `file` URL
-/// included) never reaches this reader: `group_ordered_count_impl` declines it, and
-/// Python counts it through the DataFusion path. The general path could
-/// read it, and agrees with the reference since #189 and #244; sending such
-/// sources to it is #287.
+/// through a DataFusion plan instead. `parquet_path` is the one local file
+/// the table lists (`source::ParquetSource`); a failure to open or read it
+/// is an error. A directory, a glob or a URL (a `file` URL included) never
+/// reaches this reader: `group_ordered_count_impl` counts it through the
+/// plan.
 pub fn parallel_streaming_group_count(
     table: &SeqFrameTable,
     predicate: &PyExpr,
@@ -1172,7 +1170,7 @@ mod tests {
     }
 
     /// The same rows as one in-memory batch, which takes the general
-    /// linear-scan path.
+    /// path, the boundary-only DataFusion plan.
     fn general_path_count(expr: &PyExpr) -> usize {
         let batch = events();
         let table = SeqFrameTable::from_batches(
@@ -1187,9 +1185,7 @@ mod tests {
             )],
         )
         .expect("in-memory table");
-        group_ordered_count_impl(&table, expr)
-            .expect("general path count")
-            .expect("the general path counts every supported predicate")
+        group_ordered_count_impl(&table, expr.clone()).expect("general path count")
     }
 
     /// The parallel count stitches chunks at their first rows, so its answer
@@ -1366,15 +1362,15 @@ mod tests {
     }
 
     /// `group_ordered_count_impl` reports a source the fast path cannot read
-    /// as an error, never as "no count", which Python would answer by
-    /// materializing the table and retrying (R2-F1 of #152's review).
+    /// as an error, never by counting through the general path, which would
+    /// read the source again (R2-F1 of #152's review).
     #[test]
     fn group_count_reports_an_unreadable_file_instead_of_declining() {
         let path = write_parquet(&events(), 2, "unreadable");
         let table = sorted_parquet_table(&path);
         std::fs::write(&path, b"not a parquet file").expect("overwrite the source");
 
-        let err = group_ordered_count_impl(&table, &sessionization())
+        let err = group_ordered_count_impl(&table, sessionization())
             .expect_err("an unreadable source is an error, not a fallback");
         let _ = std::fs::remove_file(&path);
         assert!(matches!(err, SeqFrameError::Io { .. }), "{err:?}");
@@ -1385,9 +1381,9 @@ mod tests {
     }
 
     /// A Parquet directory is not one file, which the direct reader opens:
-    /// the count declines it, and Python counts it through DataFusion.
+    /// the general path counts it.
     #[test]
-    fn group_count_declines_a_parquet_directory() {
+    fn group_count_reads_a_parquet_directory_through_the_general_path() {
         let dir =
             std::env::temp_dir().join(format!("seqframe_issue152_dir_{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("create the directory");
@@ -1396,9 +1392,12 @@ mod tests {
         let dir_path = dir.to_str().expect("utf-8 temp path").to_string();
         let table = sorted_parquet_table(&dir_path);
 
-        let declined = group_ordered_count_impl(&table, &sessionization());
+        let count = group_ordered_count_impl(&table, sessionization());
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(declined.expect("a directory is not an error"), None);
+        assert_eq!(
+            count.expect("a directory is not an error"),
+            general_path_count(&sessionization())
+        );
     }
 
     /// A predicate with no fused form makes the parallel count fall back, and
@@ -1413,9 +1412,7 @@ mod tests {
         let declined = parallel_streaming_group_count(&table, &expr, &path)
             .expect("a predicate without a fused form is not an error");
         assert_eq!(declined, None, "no fused form, so no fast-path count");
-        let count = group_ordered_count_impl(&table, &expr)
-            .expect("general path count")
-            .expect("the general path counts it");
+        let count = group_ordered_count_impl(&table, expr.clone()).expect("general path count");
         let _ = std::fs::remove_file(&path);
         assert_eq!(count, general_path_count(&expr));
     }
