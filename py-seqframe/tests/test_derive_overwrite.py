@@ -121,24 +121,25 @@ class TestRollingValidation:
         assert result["s"].tolist() == [1.0, 3.0, 3.0, 7.0]
 
 
-class TestReprUtf8Safety:
-    def test_long_chinese_value_does_not_panic(self):
+class TestShowUtf8Safety:
+    def test_long_chinese_value_does_not_panic(self, capsys):
         df = pd.DataFrame({"s": ["数据序列处理库" * 12]})
         t = SeqFrame.from_pandas(df)
-        t.show()  # printing path
-        assert "..." in repr(t)
+        t.show()
+        assert "..." in capsys.readouterr().out
 
     def test_long_emoji_value_does_not_panic(self):
         df = pd.DataFrame({"s": ["🚀🎉🔥💡🌟" * 15]})
         t = SeqFrame.from_pandas(df)
-        repr(t)
+        t.show()
 
     def test_long_combining_chars_do_not_panic(self):
         df = pd.DataFrame({"s": ["éàô" * 20]})
         t = SeqFrame.from_pandas(df)
-        repr(t)
+        t.show()
 
-    def test_truncation_still_applies_to_long_ascii(self):
+    def test_truncation_still_applies_to_long_ascii(self, capsys):
         df = pd.DataFrame({"s": ["x" * 80]})
         t = SeqFrame.from_pandas(df)
-        assert "..." in repr(t)
+        t.show()
+        assert "..." in capsys.readouterr().out

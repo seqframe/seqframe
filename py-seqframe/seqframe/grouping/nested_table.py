@@ -504,8 +504,29 @@ class _LazyFirstSeqFrame:
     def __len__(self) -> int:
         return self.count()
 
+    def __repr__(self) -> str:
+        """The table's description, without materializing.
+
+        Materializing calls the grouping lambda, which may itself execute
+        (``lambda r: r.g + t.count()``) and whose closure is read then, so a
+        display that did it could change later results (#643).
+        """
+        from ..core import describe_table
+
+        source = self._materialized if self._materialized is not None else self._nested._seqframe
+        return describe_table(self._schema_cache, source._inner.get_sort_specs())
+
     # -- Delegate everything else to materialized SeqFrame --
 
     def __getattr__(self, name):
-        """Delegate attribute access to the materialized SeqFrame."""
+        """Delegate attribute access to the materialized SeqFrame.
+
+        A name SeqFrame lacks is refused first, without materializing: a
+        notebook looks up several display hooks on every value it shows.
+        """
+        from ..core import SeqFrame
+
+        # _inner is set on each instance, so the class does not have it.
+        if name != "_inner" and not hasattr(SeqFrame, name):
+            raise AttributeError(f"'SeqFrame' object has no attribute {name!r}")
         return getattr(self._materialize(), name)

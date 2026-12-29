@@ -129,7 +129,7 @@ execute it. ADR 0005 lists the transforms that collect mid-plan.
 | `__arrow_c_stream__(requested_schema=None)` | method | changes in v0.5 (REDESIGN → `SeqFrame.__arrow_c_stream__` (§16.4)) | Arrow PyCapsule Interface: export this table as an Arrow stream. |
 | `__iter__()` | method | kept in v0.5 | Iterate over rows as dictionaries (``for row in t: row['col']``). |
 | `__len__()` | method | changes in v0.5 (REDESIGN → `len(t)` (§3.2)) | Get the number of rows in the table. |
-| `__repr__()` | method | changes in v0.5 (REDESIGN → `repr(t)` (§3.2)) | Return a string representation for REPL / notebook display. |
+| `__repr__()` | method | changes in v0.5 (REDESIGN → `repr(t)` (§3.2)) | Describe the table: its column names, types and declared order. |
 | `agg(by=None, **aggregations)` | method | kept in v0.5 | Grouped aggregation with one row per group. |
 | `anti_join(other, on)` | method | kept in v0.5 | Anti-join: return rows from left table where keys do NOT exist in right table. |
 | `asof_join(other, on=None, direction=None, is_sorted=False, *, left_on=None, right_on=None, by=None, strategy=None, suffix='_right')` | method | changes in v0.5 (REDESIGN → `SeqFrame.asof_join()` (§12.3)) | As-of join for time-series data (Polars join_asof aligned). |
@@ -721,6 +721,7 @@ These names are gone from the package. They are listed for migration only and ca
 | Name | Removed by | Replacement |
 |---|---|---|
 | `SeqFrame.align` | #491 (#488, contract §13.2) | Build the reference keys as a table and left-join onto it: `SeqFrame.from_dict({"k": ref}).join(t, on="k", how="left")`, then sort by the key (or by a position column) to restore the order. See the CHANGELOG (Unreleased → Removed) and the example below. |
+| `SeqFrame._repr_html_` | #643 (contract §3.2) | `t.show()` prints rows, and `t.head().to_pandas()` returns them. A notebook shows `repr(t)`, which lists columns, types and declared order without executing. See the CHANGELOG (Unreleased → Changed). |
 | `LinkedTable.to_ltseq` | #520 (contract §3.1) | `linked.derive()` without arguments returns the same lazy joined table. `filter`, `select`, `sort` and the other transforms return a `SeqFrame` already, and `len(linked)` counts the rows. See the CHANGELOG (Unreleased → Removed). |
 
 ## Added in v0.5
@@ -807,7 +808,6 @@ Names starting with `_`, and dunder methods other than operators and container o
 | Name | Why it is internal |
 |---|---|
 | `seqframe.seqframe_core` | The native extension module. Its stub types the boundary the Python layer calls (ADR 0012); the v0.5 inventory makes it private, as `_ltseq_core` under the project's earlier name. |
-| `SeqFrame._repr_html_` | Jupyter's display hook: notebooks call it, users do not. The inventory removes it in v0.5. |
 
 ## Stub mismatches
 

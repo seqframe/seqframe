@@ -1,4 +1,4 @@
-"""Tests for #111: exception hierarchy, _repr_html_, __iter__."""
+"""Tests for #111: exception hierarchy, __iter__."""
 
 import pytest
 
@@ -133,19 +133,6 @@ class TestSortRequiredWindow:
     def test_fold_without_sort_raises_sort_required(self):
         with pytest.raises(SortRequiredError):
             self._unsorted().fold(lambda state, row: state + row["x"], init=0, into="run")
-
-
-class TestReprHtml:
-    def test_repr_html_wraps_show(self, sample):
-        html = sample._repr_html_()
-        assert "<pre>" in html
-        assert "</pre>" in html
-        assert "rows" in html  # dimensions caption
-
-    def test_repr_html_empty(self):
-        t = SeqFrame()
-        html = t._repr_html_()
-        assert "<pre>" in html
 
 
 class TestIter:
