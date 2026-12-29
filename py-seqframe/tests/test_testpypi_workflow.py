@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 from packaging.version import Version
 
+from .test_ci_concurrency import Actions, Run, concurrency_keys, pr, push, top_level_block
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "testpypi.yml"
 WORKFLOW_TEXT = WORKFLOW_PATH.read_text(encoding="utf-8")
@@ -414,9 +416,54 @@ def test_publish_testpypi_targets_only_main_and_testpypi_wheels():
     assert re.search(r'^          KEEP: "10"$', publish, re.MULTILINE)
 
 
-def test_concurrency_cancels_only_pull_requests():
-    conc = _top_level(WORKFLOW_TEXT, "concurrency")
-    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in conc
-    assert "github.event.pull_request.number" in conc
-    assert "github.run_id" in conc
-    assert "github.ref" in conc
+@pytest.fixture
+def actions() -> Actions:
+    """GitHub's concurrency rule, applied to this workflow's block."""
+    assert [depth for depth, _ in concurrency_keys(WORKFLOW_PATH)] == [0]
+    return Actions(top_level_block(WORKFLOW_PATH, "concurrency"))
+
+
+def test_a_burst_of_pushes_to_main_collapses_into_the_latest(actions):
+    for label in ("main @ 1", "main @ 2", "main @ 3"):
+        actions.queue(push(label))
+    assert [run.label for run in actions.running.values()] == ["main @ 1"]
+    actions.finish_all()
+    assert actions.cancelled == ["main @ 2"]
+    assert actions.finished == ["main @ 1", "main @ 3"]
+
+
+def test_a_new_push_to_a_pull_request_cancels_only_its_own_run(actions):
+    for run in (push("main @ 1"), pr(7, "PR 7 @ a"), pr(8, "PR 8 @ a"), pr(7, "PR 7 @ b")):
+        actions.queue(run)
+    actions.finish_all()
+    assert actions.cancelled == ["PR 7 @ a"]
+    assert sorted(actions.finished) == ["PR 7 @ b", "PR 8 @ a", "main @ 1"]
+
+
+def test_resuming_an_old_publish_does_not_displace_the_latest_push(actions):
+    old = push("main @ 1")
+    actions.queue(old)
+    actions.finish("main @ 1")
+    actions.queue(push("main @ 2"))
+    actions.queue(push("main @ 3"))
+    actions.queue(old.rerun())
+    actions.finish_all()
+    assert actions.cancelled == []
+    assert sorted(actions.finished) == ["main @ 1", "main @ 1 re-run", "main @ 2", "main @ 3"]
+
+
+def test_re_running_an_old_pull_request_commit_does_not_cancel_the_head(actions):
+    old = pr(7, "PR 7 @ a")
+    for run in (old, pr(7, "PR 7 @ b"), old.rerun()):
+        actions.queue(run)
+    actions.finish_all()
+    assert actions.cancelled == ["PR 7 @ a"]
+    assert sorted(actions.finished) == ["PR 7 @ a re-run", "PR 7 @ b"]
+
+
+def test_manual_runs_neither_wait_nor_displace_anything(actions):
+    for run in (push("main @ 1"), push("main @ 2"), Run("manual 1", "workflow_dispatch"), Run("manual 2", "workflow_dispatch")):
+        actions.queue(run)
+    assert sorted(run.label for run in actions.running.values()) == ["main @ 1", "manual 1", "manual 2"]
+    actions.finish_all()
+    assert actions.cancelled == []

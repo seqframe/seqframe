@@ -36,9 +36,15 @@ on:
       - tools/dev_version.py
   workflow_dispatch:
 
+# Pushes to main take turns, and a burst collapses into its latest commit; a new
+# push to a pull request cancels that pull request's run. A manual run and a
+# re-run (attempt 2 or later) are groups of their own, as in ci.yml (#438): in a
+# shared group, resuming an old publish would replace the pending run of main's
+# latest commit. Runs beside each other cannot collide on TestPyPI, because each
+# commit has its own version.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.run_attempt == '1' && github.event_name != 'workflow_dispatch' && github.ref || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 permissions:
   contents: read
