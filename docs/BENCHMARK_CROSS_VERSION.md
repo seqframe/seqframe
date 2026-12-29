@@ -266,25 +266,34 @@ anonymous memory was 31.7 MiB in all eight cases, so the whole difference was
 mapped files. Mapping every library page on ZFS beforehand gave 104.8, the tmpfs
 figure, without changing the filesystem.
 
-A run therefore records under `host.storage`, for the `store` (which holds the
-environments) and, if it read the catalog's data, for the `dataset_cache`:
+A run therefore records under `host.storage`, for the `store` and, if it read
+the catalog's data, for the `dataset_cache`:
 
 - `filesystem`: its type, such as `ext4`, `zfs` or `apfs`, from
   `/proc/self/mountinfo` on Linux and `mount` on macOS;
 - `block_bytes`: the block size `statvfs` reports.
 
+Both are read from what the measured processes use, not from the directory it
+is meant to be under: `store` from everything installed in the builds'
+environments, and `dataset_cache` from the prepared files. So an `envs` that is
+a mount or a link to another filesystem, or a library that uv only linked from
+its cache, counts as what it is. A value that could not be found out, or that is
+not the same for all of these files, is recorded as `null`, which never counts
+as alike.
+
 Paths, mount points, devices, volume names and sizes are left out. They would
 identify the machine, and would not show that two stores behave alike.
 
-Between two runs, a comparison then decides on the peak RSS ratio alone. The
-other ratios do not depend on this.
+A comparison then decides on the peak RSS ratio alone. The other ratios do not
+depend on this.
 
-| Storage of the two runs | Peak RSS ratio |
+| Storage | Peak RSS ratio |
 |---|---|
 | The store differs, or is not known for one or both | none, and the row says why |
 | The store is alike, but the dataset cache differs or is not known | given, with a note on the row: it holds as long as no build maps its input file. None does so far; they read it into memory of their own |
 | Both are alike | given, with the caveat below |
-| One run | given: its builds share one store |
+| One run, its builds installed on one kind of storage | given |
+| One run, its builds installed on several, or it is not known | none, and the row says why. The run says so before it measures |
 
 **Alike storage is necessary, not sufficient.** The two ZFS columns above have
 the same record. How much of a library is cached depends on what ran before, and
@@ -292,14 +301,17 @@ no run records that, so the report of two separate runs says to confirm a peak
 RSS ratio in one interleaved run. Even there, on a filesystem like ZFS, two
 wheels have an extension file each, which can be cached to different degrees.
 The record also leaves out mount options (tmpfs's `huge=`, for one), and a
-stacked filesystem such as `overlay` names itself and not what is below it.
+stacked filesystem such as `overlay` names itself and not what is below it. Nor
+does it cover the Python interpreter, which uv keeps outside the store, or where
+a store keeps its generated datasets.
 
 Runs from before this was recorded (`ltseq-crossver-run/2`) are still read, and
 baselines saved from them still work. Their storage is unknown, so against
-another run they have every ratio but this one. A diff of two separate runs
-saved earlier still has that ratio, and `compare --check` now reports a
-difference. The macOS half is tested on `mount` output only; no cross-store
-measurement was made there.
+another run they have every ratio but this one. Two builds of one such run keep
+it, on the assumption that they were installed in one place. A diff of two
+separate runs saved earlier still has that ratio, and `compare --check` now
+reports a difference. The macOS half is tested on `mount` output only; no
+cross-store measurement was made there.
 
 ## The two lanes
 

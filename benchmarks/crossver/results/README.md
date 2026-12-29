@@ -89,6 +89,9 @@ runs the peaks differ by up to 1.51 times:
   had mapped every page of the dependencies.
 - `storage-tmpfs`: the store on tmpfs.
 
+Their `host.storage.store` was read from the store's own directory. Later runs
+read it from the environments in it, which could be elsewhere.
+
 What follows from them is in
 [Peak RSS and storage](../../../docs/BENCHMARK_CROSS_VERSION.md#peak-rss-and-storage).
 

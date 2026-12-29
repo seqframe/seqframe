@@ -345,7 +345,8 @@ RUN = _fields(
                 "os": TEXT,
                 "kernel": TEXT,
             },
-            # ``_suite_problems`` says when each is there. Without the catalog's data there is no dataset cache.
+            # Of the store's environments and the catalog's files, wherever those are. ``_suite_problems``
+            # says when each is there. Without the catalog's data there is no dataset cache.
             {"storage": _fields({"store": STORAGE, "dataset_cache": _maybe(STORAGE)})},
         ),
         "plan": _fields(

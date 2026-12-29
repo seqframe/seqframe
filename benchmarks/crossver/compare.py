@@ -104,24 +104,32 @@ def environment(run: Run) -> dict[str, Any]:
 
 
 def storage_of(run: Run, place: str) -> dict[str, Any]:
-    """The storage of the ``store`` or the ``dataset_cache``, all unknown in a run from before it was recorded."""
+    """The storage of the ``store``'s environments or the ``dataset_cache``'s files.
+
+    All of it is unknown in a run from before it was recorded.
+    """
     storage = (run["host"].get("storage") or {}).get(place) or {}
     return {f"{place} {name}": storage.get(name) for name in ("filesystem", "block_bytes")}
 
 
 def judge_peak(base_run: Run, candidate_run: Run, workload: str) -> tuple[bool, list[str]]:
-    """Whether two separate runs may have a peak RSS ratio for a workload, and what to say of it.
+    """Whether two builds may have a peak RSS ratio for a workload, and what to say of it.
 
     The pages of the installed libraries that a process maps count towards its
     RSS, and the filesystem decides how many a fault maps. So the store has to
-    be known to be alike. A build reads its data into memory of its own, which
-    no filesystem changes, so another dataset cache is only worth a remark.
+    be known to be alike, in one run too: its builds can be installed in
+    different places. A build reads its data into memory of its own, which no
+    filesystem changes, so another dataset cache is only worth a remark.
     """
+    one_run = base_run.sha256 == candidate_run.sha256
+    if one_run and "storage" not in base_run["host"]:
+        return True, []  # Nothing was looked at, so nothing speaks against the one store the builds were in.
     store, cache = (
         differences(storage_of(base_run, place), storage_of(candidate_run, place)) for place in ("store", "dataset_cache")
     )
     reasons = [f"no peak RSS ratio: {why}" for why in store]
-    if not store and base_run["suite"]["datasets"][base_run["suite"]["workloads"][workload]["dataset"]]["origin"] == "catalog":
+    read = base_run["suite"]["workloads"][workload]["dataset"]
+    if not store and not one_run and base_run["suite"]["datasets"][read]["origin"] == "catalog":
         reasons += [f"the peak RSS ratio assumes that no build maps its input: {why}" for why in cache]
     return not store, reasons
 
@@ -274,10 +282,10 @@ def compare(base_run: Run, base: str, candidate_run: Run, candidate: str) -> dic
                 else:
                     medians = [{m: (s["metrics"][m] or {}).get("median") for m in METRICS} for s in sides]
                     row["ratios"] = {m: ratio(medians[1][m], medians[0][m]) for m in METRICS}
-                    comparable_peak, remarks = judge_peak(base_run, candidate_run, workload)
-                    if not comparable_peak:
-                        row["ratios"]["peak_rss_bytes"] = None
-                    row["reasons"] = [*reasons, *remarks]
+                comparable_peak, remarks = judge_peak(base_run, candidate_run, workload)
+                if not comparable_peak:
+                    row["ratios"]["peak_rss_bytes"] = None
+                row["reasons"] = [*reasons, *remarks]
                 row["block_wall_ratios"] = {"min": min(blocks), "max": max(blocks), "n": len(blocks)} if blocks else None
             rows.append({**row, "base": sides[0], "candidate": sides[1]})
         if rows:

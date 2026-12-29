@@ -277,12 +277,13 @@ def execute(
         machine = {
             **host.describe(plan["cpus"]),
             "storage": {
-                # Its environments hold the libraries a measured process maps.
-                "store": host.storage(store.root),
-                # Generated data is in the store, so without the catalog's there is no second place.
-                "dataset_cache": host.storage(data.cache.expanduser()) if preparation else None,
+                # Of what a run uses there, and not of the directory it is under, which can link or mount it from elsewhere.
+                "store": host.storage_of_environments(python.parent.parent for python in pythons.values()),
+                "dataset_cache": host.storage(files[name] for name in preparation) if preparation else None,
             },
         }
+        if pythons and None in machine["storage"]["store"].values():
+            log("the builds are not known to be installed on one kind of storage; they will get no peak RSS ratio")
 
         def record() -> dict[str, Any]:
             run = {

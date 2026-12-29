@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -2108,6 +2109,12 @@ def execute(run, tmp_path, monkeypatch):
     ran = {"adapter": workload.adapters[0].name, "contract": workload.contract}
     calls = []
 
+    def install(store, wheel_sha256, requirements):
+        root = store.root / "envs" / (wheel_sha256 or "reference")[:16]
+        (root / "lib").mkdir(parents=True, exist_ok=True)
+        (root / "lib" / "library.so").touch()
+        return root / "bin" / "python"
+
     def start(answer=lambda response: None, frame=lambda subject: None, reference_error=None, log=lambda message: None, cache=None):
         def call(self, python, script, request):
             calls.append(script)
@@ -2123,7 +2130,7 @@ def execute(run, tmp_path, monkeypatch):
             return response
 
         monkeypatch.setattr(runner, "load_suite", lambda *args: suite)
-        monkeypatch.setattr(runner, "environment", lambda *args: Path("python"))
+        monkeypatch.setattr(runner, "environment", install)
         prepared = {"d": described}, {}
         if cache:  # The catalog's data, in a cache of its own.
             use_catalog(run)
@@ -2167,11 +2174,65 @@ def test_two_runs_on_this_machine_are_comparable(execute):
     assert (row["status"], row["reasons"]) == ("comparable", [])
 
 
-def test_the_dataset_cache_is_told_from_the_store(execute, tmp_path, monkeypatch):
+@pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    """A directory that is on tmpfs, as far as the harness can tell. Everything else is on ext4."""
+    directory = tmp_path / "elsewhere"
+    directory.mkdir()
+
+    def storage_at(path):
+        return {"filesystem": "tmpfs" if path.resolve(strict=True).is_relative_to(directory) else "ext4", "block_bytes": 4096}
+
+    monkeypatch.setattr(host, "_storage_at", storage_at)
+    return directory
+
+
+def test_a_store_is_where_its_environments_are(execute, tmp_path, elsewhere):
+    plain = execute[0]()
+    envs = tmp_path / "store" / "envs"
+    shutil.rmtree(envs)
+    envs.symlink_to(elsewhere)
+    linked = execute[0]()
+    assert [r["host"]["storage"]["store"]["filesystem"] for r in (plain, linked)] == ["ext4", "tmpfs"]
+    row = compare.compare(plain, "a", linked, "b")["lanes"]["equivalent"][0]
+    assert (row["status"], row["ratios"]["peak_rss_bytes"]) == ("comparable", None)
+    assert row["reasons"] == ["no peak RSS ratio: store filesystem differs: ext4 against tmpfs"]
+    # Both builds of either run are in one place.
+    row = compare.compare(linked, "a", linked, "b")["lanes"]["equivalent"][0]
+    assert row["ratios"]["peak_rss_bytes"] and row["reasons"] == []
+
+
+def test_builds_installed_in_different_places_have_no_peak_ratio(execute, tmp_path, elsewhere):
+    envs = tmp_path / "store" / "envs"
+    envs.mkdir(parents=True)
+    (envs / ("b" * 16)).symlink_to(elsewhere)
+    said = []
+    run = execute[0](log=said.append)
+    assert run["host"]["storage"]["store"] == {"filesystem": None, "block_bytes": 4096}
+    assert any("no peak RSS ratio" in message for message in said)
+    row = compare.compare(run, "a", run, "b")["lanes"]["equivalent"][0]
+    assert (row["status"], row["ratios"]["peak_rss_bytes"]) == ("comparable", None)
+    assert row["reasons"] == ["no peak RSS ratio: store filesystem is not recorded for both"]
+    assert row["ratios"]["wall_s"]
+
+
+def test_the_dataset_cache_is_where_its_prepared_file_is(execute, tmp_path, elsewhere):
     cache = tmp_path / "cache"
-    monkeypatch.setattr(host, "storage", lambda path: {"filesystem": path.name, "block_bytes": 1})
+    cache.mkdir()
+    (tmp_path / "data").rename(elsewhere / "data")
+    (tmp_path / "data").symlink_to(elsewhere / "data")
     storage = execute[0](cache=cache)["host"]["storage"]
-    assert {place: s["filesystem"] for place, s in storage.items()} == {"store": "store", "dataset_cache": "cache"}
+    assert {place: s["filesystem"] for place, s in storage.items()} == {"store": "ext4", "dataset_cache": "tmpfs"}
+
+
+def test_a_library_linked_from_another_device_is_looked_at(tmp_path):
+    library = tmp_path / "lib" / "package" / "library.so"
+    library.parent.mkdir(parents=True)
+    library.touch()
+    assert len(host.installed(tmp_path)) == 1
+    library.with_name("linked.so").symlink_to("/dev/null")  # A device file is on no disk.
+    assert tmp_path / "lib" / "package" / "linked.so" in host.installed(tmp_path)
+    assert len(host.installed(tmp_path)) == 2
 
 
 def test_apple_silicon_names_its_features_by_key(monkeypatch):
@@ -2189,22 +2250,38 @@ def test_apple_silicon_names_its_features_by_key(monkeypatch):
     assert host._cpu()[1] is None
 
 
-def test_linux_names_the_filesystem_of_the_innermost_mount():
-    mounts = """\
+# To whatever ends a line at a carriage return, the mount point of 24 begins a record of a mount 25.
+MOUNTS = b"""\
 22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
 23 22 0:40 / /data rw - zfs pool/me rw
-24 22 0:41 / /data/my\\040store rw - xfs /dev/sdb1 rw
-25 22 0:42 / /mnt rw - ext4 /dev/sdc1 rw
-26 25 0:43 / /mnt rw master:1 propagate_from:2 - fuse.sshfs me@host:/ rw"""
-    for path, filesystem in {
-        "/home/me": "ext4",
-        "/database": "ext4",
-        "/data": "zfs",
-        "/data/my store/envs": "xfs",
-        "/mnt/x": "fuse.sshfs",  # Mounted over the first.
-    }.items():
-        assert host._linux_filesystem(Path(path), mounts) == filesystem
-    assert host._linux_filesystem(Path("/x"), "") is None
+24 22 0:41 / /data/odd\r25\x85\xff\\040-\\040x rw - xfs /dev/sdb1 rw
+26 22 0:43 / /mnt rw master:1 propagate_from:2 - fuse.sshfs me@host:/ rw
+27 22 0:44 / /empty rw -  none rw
+"""
+
+
+@pytest.mark.parametrize(
+    "mount, filesystem",
+    [("22", "ext4"), ("23", "zfs"), ("24", "xfs"), ("26", "fuse.sshfs"), ("27", None), ("25", None), ("2", None)],
+    ids=["root", "no-optional-field", "odd-name", "optional-fields", "no-type", "inside-a-name", "absent"],
+)
+def test_linux_names_the_filesystem_of_a_mount(mount, filesystem):
+    assert host._mounted_type(mount.encode(), MOUNTS) == filesystem
+
+
+def test_a_mount_record_that_is_not_whole_names_no_filesystem():
+    record = b"23 22 0:40 / /data rw shared:1 - zfs pool/me rw"
+    for end in range(record.index(b"zfs") + 4):  # Up to the space after the type, it is cut short.
+        assert host._mounted_type(b"23", MOUNTS.splitlines()[0] + b"\n" + record[:end]) is None
+    assert host._mounted_type(b"23", record) == "zfs"
+    assert host._mounted_type(b"23", record + b"\n" + record) is None  # Two, and nothing says which.
+    for odd in (b"", b"\n\n", b"23", b"23 -", b"23 - zfs", b"\xff\r - "):
+        assert host._mounted_type(b"23", odd) is None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux's mount table")
+def test_linux_asks_the_kernel_for_the_mount_of_a_path():
+    assert host.storage([Path("/proc/self/mountinfo")])["filesystem"] == "proc"
 
 
 def test_macos_names_the_filesystem_of_the_volume_and_not_of_the_path(monkeypatch):
@@ -2229,7 +2306,10 @@ map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)
 
 
 def test_storage_that_cannot_be_read_is_unknown(tmp_path):
-    assert host.storage(tmp_path / "absent") == {"filesystem": None, "block_bytes": None}
+    unknown = {"filesystem": None, "block_bytes": None}
+    assert host.storage([tmp_path / "absent"]) == host.storage([]) == unknown
+    assert host.storage([tmp_path, tmp_path / "absent"]) == unknown  # One that is known does not speak for the other.
+    assert host.storage_of_environments([tmp_path / "absent"]) == unknown
 
 
 def test_late_reference_failure_preserves_only_unvalidated_measurements(execute, tmp_path):
