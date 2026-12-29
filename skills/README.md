@@ -2,7 +2,7 @@
 
 `seqframe/` is a Skill that teaches a coding agent to write SeqFrame queries: it reads `SKILL.md` first and the files in `references/` when it needs them. `evals/` holds 30 tasks that measure whether the Skill helps. 13 to 30 are the harder ones; 25 to 30 take their setting, not their data or rules, from [tutorials](../tutorials) 04, 09, 17, 19, 21 and 27.
 
-To use it, copy `skills/seqframe` to `~/.claude/skills/seqframe`, or to `.claude/skills/seqframe` in a project.
+To use it, copy `skills/seqframe` to `~/.claude/skills/seqframe`, or to `.claude/skills/seqframe` in a project. Codex reads `.agents/skills/seqframe` in a project.
 
 The Skill states the behavior of the installed package, 0.3.0, not of the v0.5 contract. [Evaluations](#results) with Claude Haiku, Sonnet and Opus found that the Skill saves an agent work; none could show that it makes answers more often right.
 
@@ -49,7 +49,7 @@ Every evaluation ran three sessions per task with the Skill and three without. T
 
 ### One attempt, tasks 13 to 30
 
-2026-12-28, SeqFrame 0.3.0, with the Skill before three explanations that these failures led to: where to import `concat_ws`, the type names `cast` takes, and `is None` in a function that a lambda calls. What a `right` or `full` join does with its key was added too. None of this has been evaluated. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
+2026-12-28, SeqFrame 0.3.0, with the Skill before three explanations that these failures led to: where to import `concat_ws`, the type names `cast` takes, and `is None` in a function that a lambda calls. What a `right` or `full` join does with its key and `references/application.md` were added too. None of this has been evaluated. The conditions are those of [the evaluation below](#one-attempt-tasks-13-to-24).
 
 Each cell gives the sessions with the Skill, then those without. Calls, time and tokens are medians per session.
 

@@ -217,3 +217,4 @@ Transforms build a plan. `count`, `len`, `show`, `to_*`, `write_*`, iteration, a
 - [sequence-patterns.md](references/sequence-patterns.md): runnable patterns for ordered data.
 - [performance.md](references/performance.md): what executes when, and large inputs.
 - [notebook.md](references/notebook.md): working in Jupyter or through a notebook tool.
+- [application.md](references/application.md): SeqFrame in a package, service or scheduled job: functions, tests, processes, upgrades. Read it before you add a query to a code base.
