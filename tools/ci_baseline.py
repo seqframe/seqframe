@@ -374,7 +374,7 @@ def parse_job_log(text: str) -> dict[str, Any]:
         if step:
             current = {"step": step.group(1).strip(), "compiled": 0, "checked": 0, "compiled_crates": [], "finished": [], "pytest": []}
             steps.append(current)
-            in_cache_header = step.group(1).startswith("actions/cache@")
+            in_cache_header = step.group(1).startswith(("actions/cache@", "actions/cache/restore@"))
             in_checkout_header = step.group(1).startswith("actions/checkout@")
             checkout = {} if in_checkout_header else None
             section = None

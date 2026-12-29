@@ -341,9 +341,9 @@ def log(*lines):
     return "\n".join(f"2026-11-30T10:00:{i % 60:02d}.0000000Z {line}" for i, line in enumerate(lines))
 
 
-def cache_step(key, *result):
+def cache_step(key, *result, action="actions/cache"):
     return [
-        "##[group]Run actions/cache@v6",
+        f"##[group]Run {action}@v6",
         "with:",
         "  path: target",
         f"  key: {key}",
@@ -407,6 +407,24 @@ def test_parse_job_log_reads_cold_and_partial_caches_and_what_was_saved():
     assert partial["cache"]["state"] == "partial"
     assert partial["cache"]["restored_bytes"] == 943718400
     assert cb.parse_job_log(log("##[group]Run true"))["cache"]["state"] is None
+
+
+@pytest.mark.parametrize(
+    ("result", "state"),
+    [
+        ("Cache restored from key: Linux-ubuntu24-py3.13-cargo-new", "exact"),
+        ("Cache restored from key: Linux-ubuntu24-py3.13-cargo-old", "partial"),
+        ("Cache not found for input keys: Linux-ubuntu24-py3.13-cargo-new, Linux-ubuntu24-py3.13-cargo-", "cold"),
+    ],
+    ids=["exact", "partial", "cold"],
+)
+def test_parse_job_log_reads_a_step_that_only_restores_the_cache(result, state):
+    # docs-checks restores build-and-test's entry, saves none and prints no
+    # `ci-metrics:` line, so its state comes from the action's log alone.
+    parsed = cb.parse_job_log(log(*cache_step("Linux-ubuntu24-py3.13-cargo-new", result, action="actions/cache/restore")))
+    assert parsed["cache"]["primary_key"] == "Linux-ubuntu24-py3.13-cargo-new"
+    assert parsed["cache"]["state"] == state
+    assert parsed["cache"]["saved"] is None
 
 
 def test_the_ci_metrics_line_decides_the_cache_state_and_gives_sizes():
