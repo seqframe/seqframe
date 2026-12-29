@@ -89,15 +89,41 @@ def side(run: Run, label: str, lane: str, workload: str) -> dict[str, Any]:
 
 
 def environment(run: Run) -> dict[str, Any]:
-    """Everything of a run but its data and its builds that must be equal for timings to be comparable."""
+    """Everything of a run but its data and its builds that must be equal for timings to be comparable.
+
+    Storage is not here: with warm caches it moves the peak RSS alone (``storage_of``).
+    """
     return {
         "suite": [run["suite"]["id"], run["suite"]["version"]],
         "suite digest": run["suite"]["sha256"],
         "dependency lock": run["requirements_sha256"],
         "warmups": run["plan"]["warmups"],
         "trials": run["plan"]["trials"],
-        **{f"host.{k}": v for k, v in run["host"].items()},
+        **{f"host.{k}": v for k, v in run["host"].items() if k != "storage"},
     }
+
+
+def storage_of(run: Run, place: str) -> dict[str, Any]:
+    """The storage of the ``store`` or the ``dataset_cache``, all unknown in a run from before it was recorded."""
+    storage = (run["host"].get("storage") or {}).get(place) or {}
+    return {f"{place} {name}": storage.get(name) for name in ("filesystem", "block_bytes")}
+
+
+def judge_peak(base_run: Run, candidate_run: Run, workload: str) -> tuple[bool, list[str]]:
+    """Whether two separate runs may have a peak RSS ratio for a workload, and what to say of it.
+
+    The pages of the installed libraries that a process maps count towards its
+    RSS, and the filesystem decides how many a fault maps. So the store has to
+    be known to be alike. A build reads its data into memory of its own, which
+    no filesystem changes, so another dataset cache is only worth a remark.
+    """
+    store, cache = (
+        differences(storage_of(base_run, place), storage_of(candidate_run, place)) for place in ("store", "dataset_cache")
+    )
+    reasons = [f"no peak RSS ratio: {why}" for why in store]
+    if not store and base_run["suite"]["datasets"][base_run["suite"]["workloads"][workload]["dataset"]]["origin"] == "catalog":
+        reasons += [f"the peak RSS ratio assumes that no build maps its input: {why}" for why in cache]
+    return not store, reasons
 
 
 def dataset_of(run: Run, workload: str) -> dict[str, Any]:
@@ -248,6 +274,10 @@ def compare(base_run: Run, base: str, candidate_run: Run, candidate: str) -> dic
                 else:
                     medians = [{m: (s["metrics"][m] or {}).get("median") for m in METRICS} for s in sides]
                     row["ratios"] = {m: ratio(medians[1][m], medians[0][m]) for m in METRICS}
+                    comparable_peak, remarks = judge_peak(base_run, candidate_run, workload)
+                    if not comparable_peak:
+                        row["ratios"]["peak_rss_bytes"] = None
+                    row["reasons"] = [*reasons, *remarks]
                 row["block_wall_ratios"] = {"min": min(blocks), "max": max(blocks), "n": len(blocks)} if blocks else None
             rows.append({**row, "base": sides[0], "candidate": sides[1]})
         if rows:
@@ -357,6 +387,11 @@ def render(diff: dict[str, Any]) -> str:
         "Other CPU shows the maximum cores used by other processes per side. Treat busy runs with caution.",
         "Only validated answers to the same question get ratios. No threshold is applied.",
     ]
+    if not diff["interleaved"]:
+        lines.append(
+            "Peak RSS includes the library pages each process mapped. How many depends on the page cache too, "
+            "which no run records, so confirm a peak RSS ratio in one interleaved run."
+        )
     for lane, rows in diff["lanes"].items():
         title, text = LANE_TEXT[lane]
         lines += ["", title, "", text, ""]

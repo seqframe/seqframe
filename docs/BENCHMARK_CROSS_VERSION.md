@@ -201,8 +201,8 @@ when replaying a saved plan. The worker checks the assignment before import.
 | `other_cpu_cores` | CPU that other processes used during the trials, in cores (Linux). Distrust a run where it is not close to 0 |
 
 The Parquet file is in the page cache after the warm-ups, so these are
-warm-cache figures. Keep the store on the same filesystem when comparing
-peak RSS across runs: the run does not identify that filesystem.
+warm-cache figures. A peak RSS also depends on where the store is; see
+[Peak RSS and storage](#peak-rss-and-storage).
 
 Not measured, because no build reports it: physical planning time apart from
 execution, per-operator rows, time and spills, which kernel ran or why it
@@ -235,6 +235,71 @@ their ratio uses the two overall medians. Each side names its suite, plan
 and omitted lanes and workloads. Only shared lanes and workloads get rows.
 To measure A/A, give the same build two labels; a single set of samples
 cannot be compared with itself.
+
+## Peak RSS and storage
+
+RSS counts the pages of the installed libraries that a process has mapped, and
+storage decides how many those are: a page fault also maps the neighbouring
+pages that are already in the page cache. On tmpfs the whole library always is.
+On ZFS, reading a file does not put it there, only mapping it does. So one build
+has different peaks in different places, by a constant that is large beside a
+small workload (#616).
+
+Measured on 2026-12-29 with the published 0.3.0 wheel on four CPUs of one host
+(Linux 7.0, ZFS 2.4.4), in separate runs of 8 processes per workload, everything
+else equal. Median peak RSS in MiB, and its ratio to the first column:
+
+| Workload | ZFS, libraries evicted before the run | ZFS, more of the libraries cached | tmpfs |
+|---|---|---|---|
+| `filter_project` | 92.8 | 107.6 (1.16) | 128.3 (1.38) |
+| `group_sum` | 93.6 | 107.9 (1.15) | 130.0 (1.39) |
+| `session_count` | 78.3 | 93.4 (1.19) | 111.9 (1.43) |
+| `filter_project_10k` | 70.4 | 85.2 (1.21) | 106.0 (1.51) |
+
+Wall ratios stayed within 10% of 1. The runs are in
+[`crossver/results`](../benchmarks/crossver/results/README.md#storage--one-wheel-on-two-filesystems).
+
+A second experiment put the environment, the dataset and the scratch files on
+either filesystem independently, with a build of `062b840`. Only the environment
+mattered: 71.3 MiB on ZFS and 105.0 on tmpfs, wherever the other two were. The
+anonymous memory was 31.7 MiB in all eight cases, so the whole difference was
+mapped files. Mapping every library page on ZFS beforehand gave 104.8, the tmpfs
+figure, without changing the filesystem.
+
+A run therefore records under `host.storage`, for the `store` (which holds the
+environments) and, if it read the catalog's data, for the `dataset_cache`:
+
+- `filesystem`: its type, such as `ext4`, `zfs` or `apfs`, from
+  `/proc/self/mountinfo` on Linux and `mount` on macOS;
+- `block_bytes`: the block size `statvfs` reports.
+
+Paths, mount points, devices, volume names and sizes are left out. They would
+identify the machine, and would not show that two stores behave alike.
+
+Between two runs, a comparison then decides on the peak RSS ratio alone. The
+other ratios do not depend on this.
+
+| Storage of the two runs | Peak RSS ratio |
+|---|---|
+| The store differs, or is not known for one or both | none, and the row says why |
+| The store is alike, but the dataset cache differs or is not known | given, with a note on the row: it holds as long as no build maps its input file. None does so far; they read it into memory of their own |
+| Both are alike | given, with the caveat below |
+| One run | given: its builds share one store |
+
+**Alike storage is necessary, not sufficient.** The two ZFS columns above have
+the same record. How much of a library is cached depends on what ran before, and
+no run records that, so the report of two separate runs says to confirm a peak
+RSS ratio in one interleaved run. Even there, on a filesystem like ZFS, two
+wheels have an extension file each, which can be cached to different degrees.
+The record also leaves out mount options (tmpfs's `huge=`, for one), and a
+stacked filesystem such as `overlay` names itself and not what is below it.
+
+Runs from before this was recorded (`ltseq-crossver-run/2`) are still read, and
+baselines saved from them still work. Their storage is unknown, so against
+another run they have every ratio but this one. A diff of two separate runs
+saved earlier still has that ratio, and `compare --check` now reports a
+difference. The macOS half is tested on `mount` output only; no cross-store
+measurement was made there.
 
 ## The two lanes
 

@@ -274,7 +274,15 @@ def execute(
         by_label = {s["label"]: s for s in subjects}
         observations: list[dict[str, Any]] = []
 
-        machine = host.describe(plan["cpus"])
+        machine = {
+            **host.describe(plan["cpus"]),
+            "storage": {
+                # Its environments hold the libraries a measured process maps.
+                "store": host.storage(store.root),
+                # Generated data is in the store, so without the catalog's there is no second place.
+                "dataset_cache": host.storage(data.cache.expanduser()) if preparation else None,
+            },
+        }
 
         def record() -> dict[str, Any]:
             run = {

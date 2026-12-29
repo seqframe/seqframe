@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -67,6 +68,51 @@ def _first_line(path: str) -> str | None:
         return Path(path).read_text().split("\n")[0]
     except OSError:
         return None
+
+
+def _linux_filesystem(path: Path, mountinfo: str) -> str | None:
+    """The type of the mount that holds a resolved path: the longest mount point above it, the last if mounted over."""
+    found, longest = None, -1
+    for line in mountinfo.splitlines():
+        mount, _, source = line.partition(" - ")
+        # The kernel writes a space, a tab, a newline and a backslash in octal.
+        point = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), mount.split()[4]))
+        if path.is_relative_to(point) and len(point.parts) >= longest:
+            found, longest = source.split()[0], len(point.parts)
+    return found
+
+
+def _darwin_filesystem(path: Path, mounts: str) -> str | None:
+    """The type of the volume that holds a path, by device: firmlinks hide the volume from the path itself."""
+    device = path.stat().st_dev
+    for line in mounts.splitlines():
+        if entry := re.fullmatch(r".+? on (/.*) \((\w+)(?:, [^()]*)?\)", line):
+            try:
+                if os.stat(entry[1]).st_dev == device:
+                    return entry[2]
+            except OSError:
+                continue  # A mount this user may not look at.
+    return None
+
+
+def storage(path: Path) -> dict[str, Any]:
+    """What of the storage under a directory can change a peak RSS, and nothing that names it.
+
+    No path, mount point, device, volume name or size: they would identify the
+    machine, and equal ones would not show that two stores behave alike.
+    """
+    filesystem = block_bytes = None
+    try:
+        path = path.resolve(strict=True)
+        block_bytes = os.statvfs(path).f_bsize or None
+        if sys.platform == "darwin":
+            done = subprocess.run(["/sbin/mount"], capture_output=True, text=True, errors="replace", check=False)
+            filesystem = _darwin_filesystem(path, done.stdout)
+        else:
+            filesystem = _linux_filesystem(path, Path("/proc/self/mountinfo").read_text(errors="replace"))
+    except OSError:
+        pass  # Not known, which a comparison says.
+    return {"filesystem": filesystem, "block_bytes": block_bytes}
 
 
 def describe(cpus: list[int] | None) -> dict[str, Any]:
