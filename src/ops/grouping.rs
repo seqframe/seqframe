@@ -122,11 +122,20 @@ pub fn group_ordered_count_impl(
     // glob or a URL (a `file` URL too) lists none and is counted by the
     // plan (R3-F1 to R6-F2 of #422's review).
     let file = (table.source_parquet_path.as_ref()).and_then(|source| source.file.as_deref());
-    if let Some(file) = file {
-        if !table.sort_specs.is_empty() && has_fused_form(&py_expr, schema) {
-            let count =
-                crate::ops::parallel_scan::parallel_streaming_group_count(table, &py_expr, file)?;
-            if let Some(count) = count {
+    const ROUTE: &str = "parquet_group_count";
+    match file {
+        None => crate::capture::not_eligible(ROUTE, "the table is not one local Parquet file"),
+        Some(_) if table.sort_specs.is_empty() => {
+            crate::capture::not_eligible(ROUTE, "the table declares no order");
+        }
+        Some(_) if !has_fused_form(&py_expr, schema) => {
+            crate::capture::not_eligible(ROUTE, "the predicate has no fused form");
+        }
+        Some(file) => {
+            let answer =
+                crate::ops::parallel_scan::parallel_streaming_group_count(table, &py_expr, file);
+            crate::capture::answered(ROUTE, &answer);
+            if let Some(count) = answer? {
                 return Ok(count);
             }
         }
@@ -134,7 +143,7 @@ pub fn group_ordered_count_impl(
 
     let starts = group_starts(table, df, schema, py_expr)?;
     RUNTIME
-        .block_on(starts.count())
+        .block_on(crate::capture::count(starts, "group_count"))
         .map_err(|e| SeqFrameError::with_context("Failed to count rows", e))
 }
 

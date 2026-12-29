@@ -337,11 +337,13 @@ fn chunked_group_count(
     let chunk_size = num_row_groups.div_ceil(num_threads);
     let path_str = parquet_path.to_string();
 
+    let workers = crate::capture::Workers::new();
     let chunk_results: Vec<RgChunkResult> = gather(
         (0..num_threads)
             .into_par_iter()
             .filter(|&t| t * chunk_size < num_row_groups) // skip idle threads
             .map(|t| {
+                workers.mark();
                 let start_rg = t * chunk_size;
                 let end_rg = (start_rg + chunk_size).min(num_row_groups);
                 process_chunk_session_count(
@@ -547,11 +549,12 @@ fn pattern_match_count(
         name_to_idx: &name_to_idx,
     };
 
-    let rg_results: Vec<RgMatchResult> = gather(
-        (0..num_row_groups)
-            .into_par_iter()
-            .map(|rg_idx| read_match_and_extract_boundary(&scan, rg_idx)),
-    )?;
+    let workers = crate::capture::Workers::new();
+    let rg_results: Vec<RgMatchResult> =
+        gather((0..num_row_groups).into_par_iter().map(|rg_idx| {
+            workers.mark();
+            read_match_and_extract_boundary(&scan, rg_idx)
+        }))?;
 
     // Step 5: Sum intra-RG counts
     let intra_rg_count: usize = rg_results.iter().map(|r| r.count).sum();

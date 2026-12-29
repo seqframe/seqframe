@@ -4,6 +4,8 @@
     python benchmarks/crossver/cli.py compare DIR/run.json --base old --candidate new
     python benchmarks/crossver/cli.py baseline save NAME DIR/run.json --subject old --reason "first"
     python benchmarks/crossver/cli.py export DIR/run.json
+    python benchmarks/crossver/cli.py diagnose DIR/run.json --out DIR
+    python benchmarks/crossver/cli.py plans DIR/diagnostics.json --base old --candidate new
 
 The controller uses the standard library only and never imports a build.
 docs/BENCHMARK_CROSS_VERSION.md describes the method, the statuses and how
@@ -30,9 +32,9 @@ if __package__ in (None, ""):
     here = str(Path(__file__).resolve().parent)
     sys.path[:] = [entry for entry in sys.path if entry != here]
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from crossver import api, baselines, compare, host, output, record, runner, subjects
+    from crossver import api, baselines, compare, diagnostics, host, output, record, runner, subjects
 else:
-    from . import api, baselines, compare, host, output, record, runner, subjects
+    from . import api, baselines, compare, diagnostics, host, output, record, runner, subjects
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -90,6 +92,17 @@ def make_plan(args: argparse.Namespace, suite: api.Suite) -> dict[str, Any]:
     }
 
 
+def saved_subjects(store: subjects.Store, run: record.Run) -> tuple[list[str], dict[str, str | None]]:
+    """How to ask for a saved run's builds again: its exact wheels where the store has them, else their commits."""
+    texts = [
+        f"{label}=commit:{s['commit']}"
+        if s["commit"] and not store.has_wheel(s["wheel_sha256"])
+        else f"{label}=wheel-sha256:{s['wheel_sha256']}"
+        for label, s in run["subjects"].items()
+    ]
+    return texts, {label: s["commit"] for label, s in run["subjects"].items()}
+
+
 def run(args: argparse.Namespace) -> int:
     store = subjects.Store(args.store)
     texts = args.subject or []
@@ -102,13 +115,7 @@ def run(args: argparse.Namespace) -> int:
                 raise subjects.InvalidInput(f"--like supplies the plan; omit --{key.replace('_', '-')}")
         before = baselines.read_run(args.like)
         suite, plan = before["suite"]["id"], before["plan"]
-        texts = [
-            f"{label}=commit:{s['commit']}"
-            if s["commit"] and not store.has_wheel(s["wheel_sha256"])
-            else f"{label}=wheel-sha256:{s['wheel_sha256']}"
-            for label, s in before["subjects"].items()
-        ]
-        commits = {label: s["commit"] for label, s in before["subjects"].items()}
+        texts, commits = saved_subjects(store, before)
     host.check_cpus(plan["cpus"] if plan else args.cpus)
     out = args.out / "run.json"
     output.require_new([out])  # Before the builds and the measurement, not after them.
@@ -133,6 +140,44 @@ def run(args: argparse.Namespace) -> int:
         diff = compare.compare(result, labels[0], result, candidate)
         write_diff(diff, args.out / f"diff-{candidate}")
         print(compare.render(diff))
+    return 0
+
+
+def write_plan_diff(diff: dict[str, Any], stem: Path) -> None:
+    as_json, as_markdown = diff_files(stem)
+    output.write_new({as_json: output.to_json(diff), as_markdown: diagnostics.render(diff).encode()})
+
+
+def diagnose(args: argparse.Namespace) -> int:
+    saved = baselines.read_run(args.run)
+    store = subjects.Store(args.store)
+    host.check_cpus(saved["plan"]["cpus"])
+    out = args.out / "diagnostics.json"
+    labels = list(saved["subjects"])
+    # Before the builds and the processes, not after them.
+    output.require_new([out, *(f for label in labels[1:] for f in diff_files(args.out / f"plans-{label}"))])
+    data = runner.DataOptions(args.catalog, args.dataset_cache, args.offline)
+    with closing(runner.Session(saved["suite"]["id"], store, args.repo, args.timeout)) as session:
+        diagnostics.require_pairable(session, saved)
+        texts, commits = saved_subjects(store, saved)
+        resolved = subjects.resolve_all(store, args.repo, texts, log, commits)
+        result = diagnostics.collect(session, saved, resolved, log, data)
+    output.write_new({out: result.data})
+    log(f"diagnostics: {out}")
+    for candidate in labels[1:]:
+        diff = diagnostics.compare_plans(result, labels[0], result, candidate)
+        write_plan_diff(diff, args.out / f"plans-{candidate}")
+        print(diagnostics.render(diff))
+    return 0
+
+
+def compare_plans(args: argparse.Namespace) -> int:
+    candidate = diagnostics.read(args.diagnostics)
+    base = diagnostics.read(args.base_diagnostics) if args.base_diagnostics else candidate
+    diff = diagnostics.compare_plans(base, args.base, candidate, args.candidate)
+    if args.out:
+        write_plan_diff(diff, args.out)
+    print(diagnostics.render(diff))
     return 0
 
 
@@ -199,6 +244,14 @@ def timeout(text: str) -> float:
     return value
 
 
+def data_arguments(p: argparse.ArgumentParser) -> None:
+    """The options of a command that starts processes on a suite's data."""
+    p.add_argument("--catalog", type=Path, metavar="CLONE", help="take the pinned catalog commit from this clone, not the network")
+    p.add_argument("--dataset-cache", type=Path, default=default_dataset_cache(), help="the dataset catalog's cache")
+    p.add_argument("--offline", action="store_true", help="fetch no catalog commit, source file or preparation tool")
+    p.add_argument("--timeout", type=timeout, default=600, help="seconds one process may take")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--store", type=Path, default=default_store(), help="builds, environments and datasets")
@@ -218,10 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--target-partitions", type=positive, help="of the equivalent lane")
     p.add_argument("--batch-size", type=positive, help="of the equivalent lane")
     p.add_argument("--cpus", type=parse_cpus, help="CPUs measured processes may use, such as 0-3 (Linux)")
-    p.add_argument("--catalog", type=Path, metavar="CLONE", help="take the pinned catalog commit from this clone, not the network")
-    p.add_argument("--dataset-cache", type=Path, default=default_dataset_cache(), help="the dataset catalog's cache")
-    p.add_argument("--offline", action="store_true", help="fetch no catalog commit, source file or preparation tool")
-    p.add_argument("--timeout", type=timeout, default=600, help="seconds one process may take")
+    data_arguments(p)
     p.add_argument("--out", type=Path, required=True, help="a directory without a run.json or these diffs")
     p.set_defaults(action_of=run)
 
@@ -253,6 +303,20 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("export", help="print one flat record per subject, lane and workload")
     p.add_argument("run", type=Path)
     p.set_defaults(action_of=export)
+
+    p = commands.add_parser("diagnose", help="observe what the builds of a saved run execute, and diff their plans")
+    p.add_argument("run", type=Path, help="a run of this machine, suite and dependency lock")
+    data_arguments(p)
+    p.add_argument("--out", type=Path, required=True, help="a directory without a diagnostics.json or these diffs")
+    p.set_defaults(action_of=diagnose)
+
+    p = commands.add_parser("plans", help="diff the plans of two subjects of saved diagnostics; advisory")
+    p.add_argument("diagnostics", type=Path, help="the candidate's diagnostics")
+    p.add_argument("--candidate", required=True)
+    p.add_argument("--base", required=True, help="a subject of the same diagnostics, or of --base-diagnostics")
+    p.add_argument("--base-diagnostics", type=Path)
+    p.add_argument("--out", type=Path, help="write OUT.json and OUT.md, neither of which may exist")
+    p.set_defaults(action_of=compare_plans)
 
     p = commands.add_parser("resolve", help="build or store one subject and print its identity")
     p.add_argument("subject", metavar="LABEL=KIND:VALUE")

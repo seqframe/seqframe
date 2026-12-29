@@ -1,0 +1,298 @@
+"""A captured plan in a form two builds can be compared in. Pure: no build, no file, no clock.
+
+What ``seqframe._testing.capture_execution`` returns holds paths of this
+machine, generated names and measurements. ``normalized`` takes the first two
+out and keeps the third apart from the structure, and ``fingerprint`` is the
+digest of the structure alone: operators and their edges, sort keys with
+direction and NULL placement, fetch, what each operator requires of its input
+and guarantees of its output, distribution, build side, partition counts, and
+which direct reader answered.
+
+A metric that is not there is ``None`` or absent, never 0. Times are per
+operator and summed over partitions that ran at the same time, so they are
+neither durations nor parts of one: nothing here adds those of two operators.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections import Counter
+from collections.abc import Callable, Iterable, Iterator
+from typing import Any
+
+from .api import PACKAGES
+
+# The site of a plan the engine makes and runs for a ``sort`` while another plan runs.
+# Two of them can start in either order, so the order they were seen in means nothing.
+CONCURRENT_SITES = ("sort_input",)
+# Operators that pass every row on, and may not count them.
+ROW_PRESERVING = ("RepartitionExec", "CooperativeExec", "StableOrderExec", "SortPreservingMergeExec")
+# How the values of one metric's partitions combine. A gauge is a level, so its sum means nothing.
+COMBINED = {"count": sum, "time_ns": sum, "pruning": sum, "ratio": sum, "gauge": max, "custom": None}
+MEASURED = ("metrics", "rows_in", "active_partitions")
+
+_DATA_FILE = re.compile(r"/?(?:[^\s,\[\](){}'\"=/]+/)+[^\s,\[\](){}'\"=/]+\.(?:parquet|csv|arrow)")
+_VOLATILE = (
+    # A plan's text can be printed with its metrics, or with a filter's value of the moment.
+    (re.compile(r", metrics=\[.*\]$", re.M), ""),
+    (re.compile(r"DynamicFilter \[[^\]]*\]"), "DynamicFilter [*]"),
+    (re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}"), "$UUID"),
+    (re.compile(r"\b0x[0-9a-f]+\b"), "$ADDRESS"),
+    # The working columns were named after the project until #606 renamed it.
+    (re.compile(rf"\b__(?:{'|'.join(PACKAGES)})_"), "__package_"),
+)
+# ``__common_expr_7``: the number is a counter of the session, so it depends on what ran before.
+_GENERATED = re.compile(r"\b(__[A-Za-z]\w*?_)(\d+)\b")
+
+
+def normalizer(inputs: Iterable[str]) -> Callable[[Any], Any]:
+    """A function that takes the volatile parts out of every text of one plan.
+
+    ``inputs`` are the paths of the workload's data. DataFusion prints a path
+    without its leading slash. One function is for one plan: it numbers
+    generated names in the order they first appear in.
+    """
+    spellings = {text for path in inputs for text in (path, path.lstrip("/"))}
+    given = sorted(filter(None, spellings), key=len, reverse=True)
+    names: dict[str, str] = {}
+    counts: Counter[str] = Counter()
+
+    def generated(match: re.Match[str]) -> str:
+        if match[0] not in names:
+            names[match[0]] = f"{match[1]}{counts[match[1]]}"
+            counts[match[1]] += 1
+        return names[match[0]]
+
+    def clean(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: clean(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if not isinstance(value, str):
+            return value
+        for path in given:
+            value = value.replace(path, "$INPUT")
+        value = _DATA_FILE.sub("$PATH", value)
+        for pattern, text in _VOLATILE:
+            value = pattern.sub(text, value)
+        return _GENERATED.sub(generated, value)
+
+    return clean
+
+
+def combined_metrics(raw: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """One entry per metric name, with its value in each partition and, where that means something, in all."""
+    if raw is None:
+        return None
+    metrics: dict[str, Any] = {}
+    for m in raw:
+        entry = metrics.setdefault(m["name"], {"kind": m["kind"], "by_partition": {}})
+        key = "all" if m["partition"] is None else str(m["partition"])
+        combine = COMBINED[m["kind"]] or max
+        # An operator registers some metrics once per file or per output of a partition.
+        held = entry["by_partition"].get(key)
+        new = [m["value"], m["other"]]
+        entry["by_partition"][key] = new if held is None else [
+            combine(pair) if None not in pair else None for pair in zip(held, new, strict=True)
+        ]
+    for entry in metrics.values():
+        combine = COMBINED[entry["kind"]]
+        values = list(entry["by_partition"].values())
+        entry["combined"] = None if combine is None else [
+            None if None in column else combine(column) for column in zip(*values, strict=True)
+        ]
+    return dict(sorted(metrics.items()))
+
+
+def metric(node: dict[str, Any], name: str) -> int | None:
+    """A metric of the whole operator, or ``None`` if the operator did not report it."""
+    entry = (node["metrics"] or {}).get(name)
+    return entry["combined"][0] if entry and entry["combined"] else None
+
+
+def by_partition(node: dict[str, Any], name: str, part: int = 0) -> list[int] | None:
+    entry = (node["metrics"] or {}).get(name)
+    return [values[part] for values in entry["by_partition"].values()] if entry else None
+
+
+def children(nodes: list[dict[str, Any]], index: int) -> list[int]:
+    return [i for i, node in enumerate(nodes) if node["parent"] == index]
+
+
+def rows_out(nodes: list[dict[str, Any]], index: int) -> int | None:
+    """The rows an operator returned: its own count, or that of the input it passes on whole."""
+    rows = metric(nodes[index], "output_rows")
+    if rows is None and nodes[index]["name"] in ROW_PRESERVING and nodes[index]["fetch"] is None:
+        return rows_in(nodes, index)
+    return rows
+
+
+def rows_in(nodes: list[dict[str, Any]], index: int) -> int | None:
+    """The rows its inputs returned. ``None`` for a leaf, and if one of them does not say."""
+    counts = [rows_out(nodes, child) for child in children(nodes, index)]
+    return None if not counts or None in counts else sum(c for c in counts if c is not None)
+
+
+def normalized(execution: dict[str, Any], inputs: Iterable[str]) -> dict[str, Any]:
+    """One execution without what is volatile, with its metrics combined and its fingerprint."""
+    clean = normalizer(inputs)
+    # The text first: it names everything in the order a reader meets it.
+    text = clean(execution["physical_plan"]).rstrip()
+    nodes = [
+        {**clean({k: v for k, v in node.items() if k != "metrics"}), "metrics": combined_metrics(node["metrics"])}
+        for node in execution["nodes"]
+    ]
+    for index, node in enumerate(nodes):
+        node["rows_in"] = rows_in(nodes, index)
+        rows = by_partition(node, "output_rows")
+        node["active_partitions"] = None if rows is None else sum(n > 0 for n in rows)
+    result = {**execution, "options": clean(execution["options"]), "physical_plan": text, "nodes": nodes}
+    return {**result, "fingerprint": plan_fingerprint(nodes)}
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def structure(node: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in node.items() if key not in MEASURED}
+
+
+def plan_fingerprint(nodes: list[dict[str, Any]]) -> str:
+    """The digest of a normalized plan's structure."""
+    return _digest([structure(node) for node in nodes])
+
+
+def text_fingerprint(text: str) -> str:
+    """The digest of a normalized plan's text, for builds that give nothing else."""
+    return _digest(text)
+
+
+def taken(routes: list[dict[str, Any]]) -> list[list[Any]]:
+    """Which readers were asked and what became of it, without the threads that happened to be free."""
+    return [[r["route"], r["outcome"], r["tasks"]] for r in routes]
+
+
+def fingerprint(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) -> str:
+    """The digest of everything one trial ran."""
+    plans = [[e["site"], e["fingerprint"]] for e in executions]
+    ordered = [p for p in plans if p[0] not in CONCURRENT_SITES]
+    concurrent = sorted(p for p in plans if p[0] in CONCURRENT_SITES)
+    return _digest([taken(routes), ordered, concurrent])
+
+
+def parallelism(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) -> dict[str, Any]:
+    """The partitions and threads there were. What was asked for is the record's ``engine``.
+
+    ``active`` counts the partitions of the operator with the most of them
+    that returned a row. A plan can have four partitions and use one.
+    """
+    observed = []
+    for e in executions:
+        active = [n["active_partitions"] for n in e["nodes"] if n["active_partitions"] is not None]
+        observed.append(
+            {
+                "site": e["site"],
+                "session_target_partitions": e["target_partitions"],
+                "root": e["nodes"][0]["partitions"],
+                "leaves": [n["partitions"] for i, n in enumerate(e["nodes"]) if not children(e["nodes"], i)],
+                "widest": max(n["partitions"] for n in e["nodes"]),
+                "active": max(active, default=None),
+            }
+        )
+    readers = [{k: r[k] for k in ("route", "tasks", "threads", "pool")} for r in routes if r["tasks"] is not None]
+    return {"executions": observed, "readers": readers}
+
+
+def _skew(values: list[int] | None) -> dict[str, Any] | None:
+    """How unevenly rows fell on the partitions that counted them; the largest over the mean."""
+    if values is None:
+        return None
+    mean = sum(values) / len(values)
+    return {"partitions": len(values), "max": max(values), "mean": mean, "max_over_mean": max(values) / mean if mean else None}
+
+
+def _below(nodes: list[dict[str, Any]], index: int) -> Iterator[int]:
+    """The operators under one, down to where the plan branches or ends."""
+    while len(below := children(nodes, index)) == 1:
+        index = below[0]
+        yield index
+
+
+def _exchange(nodes: list[dict[str, Any]], path: list[int], lowest: int | None) -> dict[str, Any] | None:
+    """The hash exchange in front of an aggregate, and how much it moved of what an unreduced one would have.
+
+    The sizes are those of Arrow buffers, which can hold more than their rows
+    need, and not of bytes sent anywhere. So both, and their ratio, are estimates.
+    """
+    index = next((i for i in path if nodes[i]["name"] == "RepartitionExec" and nodes[i]["partitioning"].startswith("Hash")), None)
+    if index is None:
+        return None
+    moved = metric(nodes[index], "output_bytes")
+    # The input of the lowest aggregate under the exchange, or its own if nothing was reduced before it.
+    unreduced = metric(nodes[children(nodes, index if lowest is None else lowest)[0]], "output_bytes")
+    return {
+        "partitioning": nodes[index]["partitioning"],
+        "preserve_order": nodes[index]["details"].get("preserve_order"),
+        "rows": rows_out(nodes, index),
+        "estimated_bytes": moved,
+        "estimated_bytes_over_unreduced": moved / unreduced if moved is not None and unreduced else None,
+    }
+
+
+def aggregations(execution: dict[str, Any]) -> list[dict[str, Any]]:
+    """Each aggregate of a plan, root first, with how far it reduced its input and what fed it.
+
+    ``reduction`` is rows out over rows in, across all workers; on a
+    ``Partial`` stage, partial rows over raw rows. A key that several workers
+    meet is one partial row in each, so the number of groups would understate
+    it. ``skipped_rows`` are rows a partial stage passed on unaggregated,
+    decided while it ran; a planner that never split the aggregate shows in
+    ``mode`` instead (``Single`` or ``SinglePartitioned``).
+    """
+    nodes = execution["nodes"]
+    stages = []
+    for index, node in enumerate(nodes):
+        if node["name"] != "AggregateExec":
+            continue
+        below = list(_below(nodes, index))
+        lower = [i for i in below if nodes[i]["name"] == "AggregateExec"]
+        path = below[: below.index(lower[0])] if lower else below
+        source = children(nodes, index)
+        read, returned = node["rows_in"], metric(node, "output_rows")
+        # Its own count of rows read, which only some streams keep, is per worker even after an exchange.
+        per_worker = by_partition(node, "reduction_factor", 1)
+        if per_worker is None and source:
+            per_worker = by_partition(nodes[source[0]], "output_rows")
+        stages.append(
+            {
+                "node": index,
+                "mode": node["details"].get("mode"),
+                "group_clustering_mode": node["details"].get("group_clustering_mode"),
+                "output_partitioning": node["partitioning"],
+                "output_ordering": node["output_ordering"],
+                "input_partitioning": nodes[source[0]]["partitioning"] if source else None,
+                "input_ordering": nodes[source[0]]["output_ordering"] if source else [],
+                # What stands between it and the next aggregate or the source: exchanges, sorts and merges.
+                "input_path": [
+                    {
+                        "name": nodes[i]["name"],
+                        "partitioning": nodes[i]["partitioning"],
+                        "preserve_order": nodes[i]["details"].get("preserve_order"),
+                        "fetch": nodes[i]["fetch"],
+                    }
+                    for i in path
+                ],
+                "rows_in": read,
+                "rows_out": returned,
+                "reduction": returned / read if returned is not None and read else None,
+                "rows_in_skew": _skew(per_worker),
+                "rows_out_skew": _skew(by_partition(node, "output_rows")),
+                "skipped_rows": metric(node, "skipped_aggregation_rows"),
+                "spill": {name: metric(node, name) for name in ("spill_count", "spilled_bytes", "spilled_rows")},
+                "exchange": _exchange(nodes, path, lower[-1] if lower else None),
+            }
+        )
+    return stages

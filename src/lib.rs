@@ -19,6 +19,7 @@ use std::sync::Arc;
 // Module declarations - Organized for better maintainability
 pub(crate) mod arrow_ffi; // Arrow C Data Interface boundary with pyarrow (issue #143)
 mod call_args; // Binding of call arguments (issues #536, #541)
+pub(crate) mod capture; // Plans and metrics of what executed, for benchmarks (issue #671)
 pub(crate) mod cursor; // Streaming cursor for lazy iteration
 pub(crate) mod engine; // DataFusion session and Tokio runtime
 mod error;
@@ -500,7 +501,7 @@ impl SeqFrameTable {
                 .limit(0, Some(fetch))
                 .map_err(|e| SeqFrameError::with_context("Failed to limit rows to show", e))?;
             let batches = RUNTIME
-                .block_on(df.collect())
+                .block_on(capture::collect(df, "show"))
                 .map_err(SeqFrameError::collect)?;
             Ok(format_table(&batches, schema, n))
         })
@@ -608,7 +609,7 @@ impl SeqFrameTable {
         // Cloning the plan recurses through its expressions (#335).
         detached(py, || {
             RUNTIME
-                .block_on((**self.require_df()?).clone().count())
+                .block_on(capture::count((**self.require_df()?).clone(), "count"))
                 .map_err(|e| SeqFrameError::with_context("Failed to count rows", e))
         })
     }
@@ -1450,6 +1451,8 @@ fn seqframe_core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(transpiler::probe::_holds, m)?)?;
     m.add_function(wrap_pyfunction!(engine::_set_layout_overrides, m)?)?;
     m.add_function(wrap_pyfunction!(engine::_engine_config, m)?)?;
+    m.add_function(wrap_pyfunction!(capture::_begin_execution_capture, m)?)?;
+    m.add_function(wrap_pyfunction!(capture::_end_execution_capture, m)?)?;
     Ok(())
 }
 

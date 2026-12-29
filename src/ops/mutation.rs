@@ -325,7 +325,7 @@ fn modify_row_exec(
 /// positional ones count rows in it.
 fn collect_all(table: &SeqFrameTable) -> Result<Vec<RecordBatch>, SeqFrameError> {
     RUNTIME
-        .block_on(table.ordered_df()?.collect())
+        .block_on(crate::capture::collect(table.ordered_df()?, "mutation"))
         .map_err(|e| SeqFrameError::with_context("Failed to collect data", e))
 }
 

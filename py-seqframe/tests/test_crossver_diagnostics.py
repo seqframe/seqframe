@@ -1,0 +1,678 @@
+"""The diagnostics of the cross-version benchmarks (#671): what each build of a run executed.
+
+The plans here are made by this checkout's own build. What a build without the
+capture gives, and what goes wrong between a run and its diagnostics, is put
+in by hand.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import json
+import sys
+from contextlib import closing
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+import seqframe
+from seqframe._testing import capture_execution, pinned_engine
+
+BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
+if str(BENCHMARKS) not in sys.path:
+    sys.path.insert(0, str(BENCHMARKS))
+
+from crossver import (
+    api,
+    cli,
+    compare,
+    diagnose,
+    diagnostics,
+    host,
+    output,
+    plans,
+    record,
+    reference,
+    runner,
+    subjects,
+    worker,
+)
+
+ROWS = 2000
+
+
+# --- Plans --------------------------------------------------------------------
+
+
+@pytest.fixture
+def path(tmp_path):
+    table = pa.table({"k": [i // 100 for i in range(ROWS)], "v": [i * 37 % 1009 for i in range(ROWS)]})
+    pq.write_table(table, tmp_path / "rows.parquet", row_group_size=250)
+    return str(tmp_path / "rows.parquet")
+
+
+def captured(path, build, partitions=4):
+    with pinned_engine(target_partitions=partitions, batch_size=256):
+        t = build(seqframe.SeqFrame.read_parquet(path))
+    with capture_execution() as seen:
+        pa.table(t)
+    return seen
+
+
+def executed(path, build, partitions=4):
+    """The outer plan of a query, normalized."""
+    seen = captured(path, build, partitions)
+    return plans.normalized(next(e for e in seen["executions"] if e["site"] == "arrow_stream"), [path])
+
+
+def totals(t):
+    return t.agg(by=lambda r: r.k, total=lambda g: g.v.sum())
+
+
+def test_a_fingerprint_does_not_depend_on_where_or_when_a_plan_ran(path, tmp_path):
+    first = executed(path, totals)
+    elsewhere = tmp_path / "another" / "place.parquet"
+    elsewhere.parent.mkdir()
+    elsewhere.write_bytes(Path(path).read_bytes())
+    second = executed(str(elsewhere), totals)
+    assert first["fingerprint"] == second["fingerprint"]
+    assert first["physical_plan"] == second["physical_plan"]
+    assert str(tmp_path) not in json.dumps([first, second])
+    assert str(tmp_path).lstrip("/") not in json.dumps([first, second])
+    assert "$INPUT" in first["physical_plan"]
+
+
+@pytest.mark.parametrize(
+    "one, other",
+    [
+        ("expr=[__common_expr_7@0 + __common_expr_9@1]", "expr=[__common_expr_2@0 + __common_expr_5@1]"),
+        ("predicate=DynamicFilter [ empty ], x", "predicate=DynamicFilter [ v@1 < 5 ], x"),
+        ("SortExec: x, metrics=[output_rows=5, elapsed_compute=1.2ms]", "SortExec: x"),
+        ("[[a/b/part-0.parquet:0..9]]", "[[home/me/part-0.parquet:0..9]]"),
+        ("table 3f2b8c1e-0000-4000-8000-1234567890ab at 0x7f00", "table 00000000-0000-4000-8000-1234567890ab at 0x1"),
+        ("[__ltseq_position_0@2 ASC]", "[__seqframe_position_0@2 ASC]"),
+    ],
+    ids=["generated names", "dynamic filter", "metrics", "paths", "ids", "the old project name"],
+)
+def test_volatile_text_is_taken_out(one, other):
+    assert plans.normalizer([])(one) == plans.normalizer([])(other)
+
+
+@pytest.mark.parametrize(
+    "one, other",
+    [
+        ("expr=[__common_expr_1@0 - __common_expr_2@1 - __common_expr_1@0]", "expr=[__common_expr_1@0 - __common_expr_2@1 - __common_expr_2@1]"),
+        ("[[a/x.parquet:0..9]]", "[[a/x.parquet:0..8]]"),
+        ("[v@0 ASC NULLS LAST]", "[v@0 ASC]"),
+        ("predicate=v@1 < 5", "predicate=v@1 < 6"),
+    ],
+    ids=["which name", "byte range", "null placement", "literal"],
+)
+def test_meaningful_text_is_kept(one, other):
+    assert plans.normalizer([])(one) != plans.normalizer([])(other)
+
+
+CHANGES = {
+    "an added sort": (lambda t: t.assume_sorted("k"), lambda t: t.sort("v"), 4),
+    "another fetch": (lambda t: t.sort("v").head(5), lambda t: t.sort("v").head(6), 4),
+    "another direction": (lambda t: t.sort("v"), lambda t: t.sort("v", desc=True), 4),
+    "another filter": (lambda t: t.filter(lambda r: r.v > 5), lambda t: t.filter(lambda r: r.v > 6), 4),
+}
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_meaningful_change_changes_the_fingerprint(path, change):
+    one, other, partitions = CHANGES[change]
+    assert executed(path, one, partitions)["fingerprint"] == executed(path, one, partitions)["fingerprint"]
+    assert executed(path, one, partitions)["fingerprint"] != executed(path, other, partitions)["fingerprint"]
+
+
+def test_the_partition_count_is_part_of_the_fingerprint(path):
+    assert executed(path, totals, 4)["fingerprint"] != executed(path, totals, 3)["fingerprint"]
+
+
+def edits():
+    """Every structural field of a node, changed on its own."""
+    return {
+        "name": "SortExec",
+        "parent": 0,
+        "held": True,
+        "partitions": 77,
+        "partitioning": "RoundRobinBatch(77)",
+        "output_ordering": [{"expr": "k@0", "descending": True, "nulls_first": True}],
+        "required_ordering": [{"hard": True, "alternatives": []}],
+        "required_distribution": ["SinglePartition"],
+        "maintains_order": [None],
+        "fetch": 5,
+        "details": {"build_side": "right"},
+        "display": "another text",
+    }
+
+
+def test_every_structural_field_counts_and_no_measurement_does(path):
+    nodes = executed(path, totals)["nodes"]
+    whole = plans.plan_fingerprint(nodes)
+    assert edits().keys() == plans.structure(nodes[2]).keys()
+    for field, value in edits().items():
+        changed = copy.deepcopy(nodes)
+        assert changed[2][field] != value
+        changed[2][field] = value
+        assert plans.plan_fingerprint(changed) != whole, field
+    for field in plans.MEASURED:
+        changed = copy.deepcopy(nodes)
+        changed[2][field] = None
+        assert plans.plan_fingerprint(changed) == whole, field
+
+
+def test_the_order_concurrent_inputs_were_seen_in_does_not_count():
+    def execution(site, digest):
+        return {"site": site, "fingerprint": digest}
+
+    outer, a, b = execution("arrow_stream", "o"), execution("sort_input", "a"), execution("sort_input", "b")
+    assert plans.fingerprint([outer, a, b], []) == plans.fingerprint([outer, b, a], [])
+    assert plans.fingerprint([outer, a], []) != plans.fingerprint([outer, b], [])
+
+
+def test_a_reader_that_declined_has_another_fingerprint_than_one_that_ran():
+    route = {"route": "r", "outcome": "ran", "reason": None, "tasks": 4, "threads": 4, "pool": 8}
+    assert plans.fingerprint([], [route]) == plans.fingerprint([], [{**route, "threads": 2}])
+    assert plans.fingerprint([], [route]) != plans.fingerprint([], [{**route, "outcome": "declined"}])
+
+
+# --- Metrics ------------------------------------------------------------------
+
+
+def raw(name, kind, *values):
+    return [{"name": name, "kind": kind, "partition": p, "value": v, "other": o} for p, v, o in values]
+
+
+def test_metrics_are_combined_by_what_they_are():
+    combined = plans.combined_metrics(
+        [
+            *raw("output_rows", "count", (0, 3, None), (1, 4, None), (0, 5, None)),
+            *raw("peak", "gauge", (0, 3, None), (1, 9, None)),
+            *raw("pruned", "pruning", (0, 1, 2), (1, 3, 4)),
+            *raw("special", "custom", (0, 1, None)),
+        ]
+    )
+    assert combined["output_rows"] == {"kind": "count", "by_partition": {"0": [8, None], "1": [4, None]}, "combined": [12, None]}
+    assert combined["peak"]["combined"] == [9, None]
+    assert combined["pruned"]["combined"] == [4, 6]
+    assert combined["special"]["combined"] is None
+    assert plans.combined_metrics(None) is None
+    assert plans.combined_metrics([]) == {}
+
+
+def test_an_aggregation_says_how_it_was_split_and_how_far_each_stage_reduced(path):
+    final, partial = plans.aggregations(executed(path, totals))
+    assert (final["mode"], partial["mode"]) == ("FinalPartitioned", "Partial")
+    assert (partial["rows_in"], final["rows_out"]) == (ROWS, 20)
+    assert partial["rows_out"] == final["rows_in"] >= 20
+    assert partial["reduction"] == partial["rows_out"] / ROWS
+    assert partial["skipped_rows"] == 0
+    assert final["skipped_rows"] is None  # It has no such counter.
+    assert partial["rows_in_skew"]["partitions"] == 4
+    assert partial["rows_in_skew"]["mean"] == ROWS / 4
+    assert partial["exchange"] is None  # Only a round-robin one is under it.
+    exchange = final["exchange"]
+    assert exchange["partitioning"].startswith("Hash(")
+    assert (exchange["rows"], exchange["preserve_order"]) == (partial["rows_out"], "false")
+    assert 0 < exchange["estimated_bytes_over_unreduced"] < 1
+    assert final["spill"] == {"spill_count": 0, "spilled_bytes": 0, "spilled_rows": 0}
+
+
+def test_an_aggregation_on_one_partition_is_planned_in_one_stage(path):
+    (stage,) = plans.aggregations(executed(path, totals, partitions=1))
+    assert (stage["mode"], stage["rows_in"], stage["rows_out"]) == ("Single", ROWS, 20)
+    assert stage["exchange"] is None
+
+
+def test_an_aggregation_of_nothing_has_no_reduction(path):
+    stages = plans.aggregations(executed(path, lambda t: totals(t.filter(lambda r: r.v < 0))))
+    assert [s["reduction"] for s in stages] == [None, None]
+    assert [s["rows_in"] for s in stages] == [0, 0]
+
+
+def test_partitions_that_did_nothing_are_told_from_those_that_were_planned(path):
+    """One batch goes to one of the four sorts, and the plan says four all the same."""
+    with pinned_engine(target_partitions=4):  # The default batch size holds the whole table.
+        t = seqframe.SeqFrame.read_parquet(path).sort("v")
+    with capture_execution() as seen:
+        pa.table(t)
+    executions = [plans.normalized(e, [path]) for e in seen["executions"]]
+    observed = {e["site"]: e for e in plans.parallelism(executions, [])["executions"]}
+    outer = observed["arrow_stream"]
+    assert (outer["session_target_partitions"], outer["widest"]) == (4, 4)
+    assert 1 <= outer["active"] <= 4
+    sort = next(n for e in executions for n in e["nodes"] if n["name"] == "SortExec")
+    assert sort["active_partitions"] == sum(v[0] > 0 for v in sort["metrics"]["output_rows"]["by_partition"].values())
+    assert observed["sort_input"]["session_target_partitions"] == 1
+
+
+# --- A run and its diagnostics ------------------------------------------------
+
+SUITE = runner.load_suite("foundation")
+SMALL = ("group_sum_10k", "sort_tail_10k", "session_count_10k")
+
+
+@pytest.fixture(scope="module")
+def events(tmp_path_factory):
+    dataset = SUITE.dataset("events-10k")
+    path = tmp_path_factory.mktemp("diagnostics") / "events.parquet"
+    pq.write_table(dataset.generate(dataset), path, row_group_size=dataset.row_group_rows)
+    return path
+
+
+def subject(label, digest):
+    return {
+        "label": label,
+        "requested": {"kind": "wheel", "value": "x.whl"},
+        **dict.fromkeys(("commit", "tag_object", "build", "wheel_tags", "wheel_generator")),
+        "version": "1",
+        "wheel": "x.whl",
+        "wheel_sha256": digest * 64,
+        "extension": "seqframe/seqframe_core.abi3.so",
+        "extension_sha256": digest * 64,
+        "build_note": "not built here",
+        "files": {},
+    }
+
+
+class Bench:
+    """The harness on this checkout's build, in this process: nothing is installed, and the rest is real.
+
+    ``old`` stands for a build from before the capture.
+    """
+
+    def __init__(self, tmp_path, events, monkeypatch):
+        self.tmp_path = tmp_path
+        self.store = subjects.Store(tmp_path / "store")
+        self.subjects = [subject("old", "a"), subject("new", "b")]
+        self.answer = lambda script, request, response: None
+        self.scripts = []
+        digest = subjects.sha256_file(events)
+        described = {"events-10k": {**api.describe_generated(SUITE.dataset("events-10k")), "sha256": digest}}
+        monkeypatch.setattr(runner, "environment", lambda store, wheel, *rest: Path(str(wheel)))
+        monkeypatch.setattr(diagnostics, "environment", lambda store, wheel, *rest: Path(str(wheel)))
+        monkeypatch.setattr(runner, "prepare", lambda *args: ({"events-10k": events}, copy.deepcopy(described), {}))
+        monkeypatch.setattr(runner.Session, "call", lambda session, python, script, request: self.call(python, script, request))
+
+    def call(self, python, script, request):
+        self.scripts.append(script)
+        if script == "reference.py":
+            return reference.validate(SUITE, request)
+        workload = SUITE.workload(request["workload"])
+        adapter, reason = worker.choose_adapter(seqframe, workload, request["contract"])
+        assert reason == ""
+        context, engine, _ = worker.layout(seqframe, request["pin"])
+        measure = diagnose.observe if script == "diagnose.py" else worker.measure
+        hidden = pytest.MonkeyPatch()
+        with hidden.context() as patch, context:
+            if str(python).startswith("a"):
+                patch.setattr(diagnose, "execution_capture", lambda package: None)
+            measured = measure(seqframe, workload, adapter, request)
+        response = {
+            "interpreter": {"python": "3.13.0", "implementation": "CPython", "dependencies": {"pyarrow": "1"}},
+            "adapter": adapter.name,
+            "contract": adapter.contract,
+            "engine": engine,
+            **measured,
+        }
+        self.answer(script, request, response)
+        return response
+
+    def run(self, workloads=SMALL):
+        plan = {
+            "lanes": list(record.LANES),
+            "workloads": list(workloads),
+            "blocks": 1,
+            "warmups": 1,
+            "trials": 2,
+            "pin": {"target_partitions": 2, "batch_size": 1024},
+            "cpus": None,
+        }
+        with self.session() as session:
+            return runner.execute(session, [dict(s) for s in self.subjects], plan, lambda message: None)
+
+    @contextlib.contextmanager
+    def session(self):
+        with closing(runner.Session("foundation", self.store, self.tmp_path / "repo", 9)) as session:
+            yield session
+
+    def diagnose(self, run):
+        with self.session() as session:
+            diagnostics.require_pairable(session, run)
+            return diagnostics.collect(session, run, [dict(s) for s in self.subjects], lambda message: None)
+
+
+@pytest.fixture
+def bench(tmp_path, events, monkeypatch):
+    return Bench(tmp_path, events, monkeypatch)
+
+
+def test_a_run_is_paired_with_what_its_builds_executed(bench, events):
+    run = bench.run()
+    assert set(bench.scripts) == {"worker.py", "reference.py"}
+    found = bench.diagnose(run)
+    assert found["run_sha256"] == run.sha256
+    assert found["suite_sha256"] == run["suite"]["sha256"]
+    new, old = found.of("new"), found.of("old")
+    assert len(new) == len(old) == len(SMALL) * 2
+    for (lane, name), r in new.items():
+        assert r["status"] == "captured"
+        assert len(set(r["trial_fingerprints"])) == 1 and len(r["trial_fingerprints"]) == 2
+        assert r["engine"] == run.observations("new", lane, name)[0]["engine"]
+        assert r["captured_over_plain"] > 0 and r["plain_over_run"] > 0
+        assert len(r["timings"]["plain"]["wall_s"]) == len(r["timings"]["captured"]["wall_s"]) == 2
+        assert r["same_digests_as_run"] or name == "group_sum_10k"  # Sums of floats can differ in the last digit.
+    assert "events.parquet" not in found.data.decode()
+    # Pinned to two partitions, and one per CPU by default: requested and observed are separate.
+    pinned = new["equivalent", "group_sum_10k"]
+    assert pinned["engine"]["target_partitions"] == 2
+    assert [a["mode"] for a in pinned["aggregations"]] == ["FinalPartitioned", "Partial"]
+    assert pinned["parallelism"]["executions"][0]["widest"] == 2
+    scalar = new["equivalent", "session_count_10k"]
+    assert (scalar["executions"], scalar["routes"][0]["outcome"]) == ([], "ran")
+    assert scalar["parallelism"]["readers"][0]["tasks"] == 2
+    assert "no plan was executed" in scalar["missing"]["executions"]
+    # A build from before the capture shows a stream's plan, and nothing of a scalar.
+    shown = old["equivalent", "group_sum_10k"]
+    assert (shown["status"], shown["hook"]) == ("planned", "_explain_pipeline")
+    assert shown["timings"]["captured"] is None and shown["captured_over_plain"] is None
+    assert "did not run" in shown["missing"]["metrics"]
+    assert old["equivalent", "session_count_10k"]["status"] == "unavailable"
+
+
+def test_diagnostics_change_neither_the_run_nor_the_suites_digest(bench):
+    run = bench.run(SMALL[:1])
+    before = run.data
+    bench.diagnose(run)
+    assert run.data == before
+    with bench.session() as session:
+        assert session.suite_sha256 == run["suite"]["sha256"]
+    assert "diagnose.py" not in runner.STAGED
+
+
+def test_a_run_of_another_suite_lock_or_machine_is_refused_with_the_reason(bench, monkeypatch):
+    run = bench.run(SMALL[:1])
+    changed = json.loads(run.data)
+    changed["suite"]["sha256"] = "0" * 64
+    changed["requirements_sha256"] = "0" * 64
+    changed["host"]["kernel"] = "another"
+    with pytest.raises(diagnostics.Unpairable) as refused:
+        bench.diagnose(record.Run(json.dumps(changed).encode()))
+    for part in ("the suite", "the locked dependencies", "host.kernel", "stays valid"):
+        assert part in str(refused.value)
+    assert "host.machine" not in str(refused.value)
+    assert "diagnose.py" not in bench.scripts
+
+
+def test_another_wheel_or_other_data_cannot_be_paired(bench):
+    run = bench.run(SMALL[:1])
+    changed = json.loads(run.data)
+    changed["suite"]["datasets"]["events-10k"]["sha256"] = "0" * 64
+    with pytest.raises(diagnostics.Unpairable, match="data of the run"):
+        bench.diagnose(record.Run(json.dumps(changed).encode()))
+    bench.subjects[1] = subject("new", "c")
+    with pytest.raises(diagnostics.Unpairable, match="^new could only be built again"):
+        bench.diagnose(run)
+
+
+UNPAIRED = {
+    "another adapter": (lambda response: response.update(adapter="other"), "its adapter is other"),
+    "another layout": (lambda response: response["engine"].update(target_partitions=7), "its engine is"),
+    "a failure": (lambda response: response.update(status="execution_failure", reason="it broke"), "it broke"),
+}
+
+
+@pytest.mark.parametrize("change", UNPAIRED)
+def test_a_process_that_did_something_else_explains_nothing(bench, change):
+    run = bench.run(SMALL[:1])
+    alter, reason = UNPAIRED[change]
+    bench.answer = lambda script, request, response: alter(response) if script == "diagnose.py" else None
+    for r in bench.diagnose(run)["records"]:
+        assert r["status"] == "unpaired"
+        assert any(reason in why for why in r["reasons"])
+        assert "executions" not in r and "timings" not in r
+
+
+def test_a_wrong_answer_explains_nothing(bench):
+    run = bench.run(("sort_tail_10k",))
+
+    def spoil(script, request, response):
+        if script == "diagnose.py":
+            wrong = pa.table({"id": pa.array([1], pa.int64()), "value": pa.array([1], pa.int64())})
+            worker.write_result(wrong, worker.export_path(request["export"], 0), pa)
+
+    bench.answer = spoil
+    records = bench.diagnose(run)["records"]
+    assert {r["status"] for r in records} == {"unpaired"}
+    assert "it is wrong_result, the run valid" in records[0]["reasons"][0]
+
+
+def test_what_the_run_could_not_time_is_unavailable(bench):
+    def fail(script, request, response):
+        if script == "worker.py":
+            response.clear()
+            response.update(status="execution_failure", reason="no result")
+
+    bench.answer = fail
+    run = bench.run(SMALL[:1])
+    records = bench.diagnose(run)["records"]
+    assert {r["status"] for r in records} == {"unavailable"}
+    assert records[0]["reasons"] == ["the run has no timing to explain: it is execution_failure", "no result"]
+    assert "diagnose.py" not in bench.scripts
+
+
+# --- Saved diagnostics --------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def saved(tmp_path_factory, events):
+    with pytest.MonkeyPatch.context() as patch:
+        bench = Bench(tmp_path_factory.mktemp("saved"), events, patch)
+        return json.loads(bench.diagnose(bench.run()).data)
+
+
+def reread(value):
+    return diagnostics.Diagnostics(json.dumps(value).encode())
+
+
+def record_of(value, label, name, lane="equivalent"):
+    return next(r for r in value["records"] if (r["subject"], r["workload"], r["lane"]) == (label, name, lane))
+
+
+EDITS = {
+    "another schema": (lambda v: v.update(schema="ltseq-crossver-diagnostics/0"), "have the schema"),
+    "an unknown field": (lambda v: v.update(more=1), "more is not a field"),
+    "a plan under its old fingerprint": (
+        lambda v: record_of(v, "new", "group_sum_10k")["executions"][0]["nodes"][0].update(fetch=5),
+        "fingerprint of execution 0",
+    ),
+    "a reader under its old fingerprint": (
+        lambda v: record_of(v, "new", "session_count_10k")["routes"][0].update(outcome="declined"),
+        "fingerprint does not follow",
+    ),
+    "a reduction nobody measured": (
+        lambda v: record_of(v, "new", "group_sum_10k")["aggregations"][0].update(reduction=0.125),
+        "aggregations does not follow",
+    ),
+    "a shown plan that was edited": (
+        lambda v: record_of(v, "old", "group_sum_10k").update(physical_plan="SortExec"),
+        "text_fingerprint is not its plan's",
+    ),
+    "a record twice": (lambda v: v["records"].append(v["records"][0]), "is there twice"),
+}
+
+
+@pytest.mark.parametrize("change", EDITS)
+def test_diagnostics_that_are_not_whole_are_refused(saved, change):
+    edit, reason = EDITS[change]
+    value = copy.deepcopy(saved)
+    assert reread(value)["records"]
+    edit(value)
+    with pytest.raises(record.IncompatibleRun, match=reason):
+        reread(value)
+
+
+def test_a_run_is_no_diagnostics_and_the_other_way_round(saved, tmp_path):
+    with pytest.raises(record.IncompatibleRun, match="have the schema"):
+        reread({"schema": record.RUN_SCHEMA})
+    with pytest.raises(record.IncompatibleRun, match="has the schema"):
+        record.Run(json.dumps(saved).encode())
+
+
+# --- Plan diffs ---------------------------------------------------------------
+
+
+def as_new(saved, change=lambda r: None):
+    """Diagnostics whose ``old`` is a copy of ``new``, changed and then made whole again."""
+    value = copy.deepcopy(saved)
+    kept = [r for r in value["records"] if r["subject"] == "new"]
+    old = [{**copy.deepcopy(r), "subject": "old", "wheel_sha256": "a" * 64} for r in kept]
+    for r in old:
+        change(r)
+        for e in r["executions"]:
+            e["fingerprint"] = plans.plan_fingerprint(e["nodes"])
+        r.update(json.loads(json.dumps(diagnostics._derived(r["executions"], r["routes"]))))
+        r["trial_fingerprints"] = [r["fingerprint"]] * 2
+    value["records"] = [*old, *kept]
+    return reread(value)
+
+
+def rows_of(found):
+    diff = diagnostics.compare_plans(found, "old", found, "new")
+    assert diff["advisory"] is True
+    assert diagnostics.render(diff).count("\n| equivalent |") == len(SMALL)
+    return {(r["lane"], r["workload"]): r for r in diff["rows"]}
+
+
+def test_equal_plans_are_the_same(saved):
+    assert {(r["status"], r["basis"]) for r in rows_of(as_new(saved)).values()} == {("same_plan", "execution")}
+
+
+def test_an_altered_fetch_is_a_changed_plan_that_names_the_field(saved):
+    def change(r):
+        if r["workload"] == "sort_tail_10k":
+            r["executions"][0]["nodes"][0]["fetch"] = 5
+
+    rows = rows_of(as_new(saved, change))
+    row = rows["equivalent", "sort_tail_10k"]
+    assert row["status"] == "plan_changed"
+    (field,) = row["changes"]["fields"]
+    assert (field["field"], field["base"], field["candidate"]) == ("fetch", 5, None)
+    assert rows["equivalent", "group_sum_10k"]["status"] == "same_plan"
+
+
+def test_an_added_sort_is_a_changed_plan_that_names_the_operator(saved):
+    def change(r):
+        for e in r["executions"]:
+            if e["site"] == "arrow_stream" and r["workload"] == "group_sum_10k":
+                e["nodes"].append({**e["nodes"][-1], "name": "SortExec", "parent": len(e["nodes"]) - 1})
+                e["physical_plan"] += "\n          SortExec: expr=[v@0 ASC]"
+
+    row = rows_of(as_new(saved, change))["equivalent", "group_sum_10k"]
+    assert row["status"] == "plan_changed"
+    assert row["changes"]["operators"] == {"added": {}, "removed": {"SortExec": 1}}
+    assert row["changes"]["fields"] is None  # The trees have another shape.
+    assert any(line.startswith("-") and "SortExec" in line for line in row["changes"]["text"])
+
+
+def test_a_reader_that_stopped_answering_is_a_changed_route(saved):
+    def change(r):
+        for route in r["routes"]:
+            route["outcome"] = "declined"
+
+    row = rows_of(as_new(saved, change))["equivalent", "session_count_10k"]
+    assert row["status"] == "route_changed"
+    assert row["changes"]["routes"]["base"][0][1] == "declined"
+    assert "parquet_group_count declined to parquet_group_count ran" in diagnostics._in_short(row)
+
+
+def test_a_build_that_only_shows_plans_is_compared_by_their_text(saved):
+    rows = rows_of(reread(saved))
+    streams = rows["equivalent", "group_sum_10k"]
+    assert (streams["status"], streams["basis"]) == ("same_plan", "text")
+    assert "cannot say what it executed" in streams["reasons"][-1]
+    scalar = rows["equivalent", "session_count_10k"]
+    assert (scalar["status"], scalar["changes"]) == ("unavailable", None)
+    assert scalar["reasons"] == [
+        "base: a scalar plans and runs inside its call, and the build has no execution capture"
+    ]
+
+
+def test_trials_that_ran_two_plans_are_unstable(saved):
+    value = json.loads(as_new(saved).data)
+    record_of(value, "old", "group_sum_10k")["trial_fingerprints"][0] = "0" * 64
+    row = rows_of(reread(value))["equivalent", "group_sum_10k"]
+    assert (row["status"], row["changes"]) == ("unstable", None)
+
+
+def test_plans_for_other_questions_are_not_compared(saved):
+    def change(r):
+        if r["workload"] == "group_sum_10k":
+            r["dataset_sha256"] = "0" * 64
+        elif r["workload"] == "sort_tail_10k":
+            r["engine"]["target_partitions"] = 3
+
+    rows = rows_of(as_new(saved, change))
+    assert rows["equivalent", "group_sum_10k"]["reasons"] == ["dataset_sha256 differs"]
+    assert rows["equivalent", "sort_tail_10k"]["reasons"] == ["the engine layout differs"]
+    # In the defaults lane a build's layout is part of the answer.
+    assert rows["defaults", "sort_tail_10k"]["status"] == "same_plan"
+
+
+def test_the_plan_diff_says_nothing_about_speed(saved):
+    diff = diagnostics.compare_plans(reread(saved), "old", reread(saved), "new")
+    assert not any(word in json.dumps(diff) for word in ("wall_s", "timings", "over_plain", "elapsed"))
+
+
+# --- The command line ---------------------------------------------------------
+
+
+@pytest.fixture
+def commanded(bench, monkeypatch):
+    monkeypatch.setattr(subjects, "resolve_all", lambda *args: [dict(s) for s in bench.subjects])
+    run = bench.run(SMALL[:1])
+    output.write_new({bench.tmp_path / "run.json": run.data})
+    return ["--store", str(bench.tmp_path / "store"), "--repo", str(bench.tmp_path)], bench.tmp_path
+
+
+def test_the_commands_write_diagnostics_and_a_diff_that_can_be_made_again(commanded, capsys):
+    options, directory = commanded
+    assert cli.main([*options, "diagnose", str(directory / "run.json"), "--out", str(directory)]) == 0
+    assert "# Plans of `old` against `new`" in capsys.readouterr().out
+    found = str(directory / "diagnostics.json")
+    again = ["plans", found, "--base", "old", "--candidate", "new", "--out", str(directory / "again")]
+    assert cli.main(again) == 0
+    for suffix in (".json", ".md"):
+        assert (directory / f"again{suffix}").read_bytes() == (directory / f"plans-new{suffix}").read_bytes()
+    # A changed plan is advice: what it says never reaches the exit status.
+    assert cli.main([*again[:-1], str(directory / "again")]) == 2  # The name is taken.
+    assert cli.main(["plans", found, "--base", "nobody", "--candidate", "new"]) == 2
+    kept = list((directory / "store" / "diagnostics").iterdir())
+    assert [p.read_bytes() for p in kept] == [Path(found).read_bytes()]
+
+
+def test_an_existing_file_stops_the_command_before_any_process(commanded, bench):
+    options, directory = commanded
+    bench.scripts.clear()
+    (directory / "plans-new.md").write_text("mine")
+    assert cli.main([*options, "diagnose", str(directory / "run.json"), "--out", str(directory)]) == 2
+    assert bench.scripts == []
+    assert not (directory / "diagnostics.json").exists()
+
+
+def test_an_unpairable_run_exits_2_and_names_why(commanded, capsys, monkeypatch):
+    options, directory = commanded
+    machine = host.describe(None)
+    monkeypatch.setattr(host, "describe", lambda cpus: {**machine, "memory_bytes": 1})
+    assert cli.main([*options, "diagnose", str(directory / "run.json"), "--out", str(directory)]) == 2
+    assert "host.memory_bytes changed since" in capsys.readouterr().err
+
+
+def test_the_export_names_the_command_that_has_what_it_lacks():
+    assert all("cli.py diagnose" in compare.MISSING[name] for name in ("operator_metrics", "kernel", "bytes_read"))

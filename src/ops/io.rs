@@ -570,7 +570,9 @@ pub fn write_csv_impl(table: &SeqFrameTable, path: String) -> Result<(), SeqFram
         use datafusion::arrow::csv::WriterBuilder;
 
         let schema = Arc::clone(df.schema().inner());
-        let mut batches = df.collect().await.map_err(SeqFrameError::collect)?;
+        let mut batches = crate::capture::collect(df, "write_csv")
+            .await
+            .map_err(SeqFrameError::collect)?;
         // The writer puts the header before the first batch, and a query that
         // matches no rows can return no batch at all (#634).
         if batches.is_empty() {
@@ -1225,7 +1227,9 @@ pub fn write_parquet_impl(
         // Stream batches from DataFusion directly into the Parquet writer
         // Executing the plan fails as a terminal's collect does; only the
         // file's own failures are I/O.
-        let mut stream = df.execute_stream().await.map_err(SeqFrameError::collect)?;
+        let mut stream = crate::capture::stream(df, "write_parquet")
+            .await
+            .map_err(SeqFrameError::collect)?;
 
         let units = ParquetUnits::of(&schema);
         let written = units
@@ -1302,10 +1306,9 @@ pub fn collect_arrow_reader_impl(table: &SeqFrameTable) -> Result<BoxedBatchRead
     // included. The table's own schema is not a substitute: one rebuilt from
     // a plan (`schema_from_df`, as after `derive`) drops the schema-level
     // metadata, such as the `pandas` key that `from_pandas` stores (#206).
-    let task_ctx = Arc::new(df.task_ctx());
     let (schema, batches) = RUNTIME
         .block_on(async {
-            let plan = df.create_physical_plan().await?;
+            let (plan, task_ctx) = crate::capture::planned(df, "to_arrow").await?;
             let schema = plan.schema();
             let batches = datafusion::physical_plan::collect(plan, task_ctx).await?;
             Ok::<_, datafusion::error::DataFusionError>((schema, batches))
@@ -1341,7 +1344,7 @@ pub fn arrow_stream_impl(
         return Ok(collected_reader(schema, Vec::new()));
     }
     let stream = RUNTIME
-        .block_on(table.ordered_df()?.execute_stream())
+        .block_on(crate::capture::stream(table.ordered_df()?, "arrow_stream"))
         .map_err(|e| SeqFrameError::with_context("Failed to execute plan", e))?;
     Ok(Box::new(DataFrameBatchReader::new(stream)))
 }
