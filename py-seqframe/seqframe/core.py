@@ -39,6 +39,22 @@ _ARROW_TO_PYTHON: dict[str, str] = {
 }
 
 
+def describe_table(schema: dict[str, str], sort_specs: list[tuple[str, bool, bool]]) -> str:
+    """The text of a table's ``repr``, from its schema and its declared order
+    as (column, descending, nulls_last) triples."""
+    if not schema:
+        return "SeqFrame(empty, no schema)"
+
+    lines = [f"SeqFrame ({len(schema)} column{'' if len(schema) == 1 else 's'})"]
+    lines += [f"  {name!r}: {dtype}" for name, dtype in schema.items()]
+    keys = [
+        f"{name!r}{' desc' if desc else ''}{'' if nulls_last else ' nulls first'}"
+        for name, desc, nulls_last in sort_specs
+    ]
+    lines.append(f"sorted by: {', '.join(keys)}" if keys else "no declared sort order")
+    return "\n".join(lines)
+
+
 class SeqFrame(
     IOMixin,
     TransformMixin,
@@ -156,18 +172,7 @@ class SeqFrame(
               'date': date32
             sorted by: 'date' desc, 'id'
         """
-        schema = self._schema
-        if not schema:
-            return "SeqFrame(empty, no schema)"
-
-        lines = [f"SeqFrame ({len(schema)} column{'' if len(schema) == 1 else 's'})"]
-        lines += [f"  {name!r}: {dtype}" for name, dtype in schema.items()]
-        keys = [
-            f"{name!r}{' desc' if desc else ''}{'' if nulls_last else ' nulls first'}"
-            for name, desc, nulls_last in self._inner.get_sort_specs()
-        ]
-        lines.append(f"sorted by: {', '.join(keys)}" if keys else "no declared sort order")
-        return "\n".join(lines)
+        return describe_table(self._schema, self._inner.get_sort_specs())
 
     def __iter__(self):
         """Iterate over rows as dictionaries (``for row in t: row['col']``).

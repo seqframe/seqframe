@@ -55,11 +55,48 @@ def test_no_display_hook(hook):
     assert not hasattr(SeqFrame.from_dict({"a": [1]}), hook)
 
 
+DESCRIBED = "SeqFrame (2 columns)\n  'g': int64\n  'v': float64\nsorted by: 'g'"
+
+
 @pytest.mark.parametrize("edge", ["first", "last"])
 def test_group_edge_rows_display_without_executing(source, edge):
     grouped = SeqFrame.read_parquet(str(source)).sort("g").group_ordered(lambda r: r.g)
     rows = getattr(grouped, edge)()
     source.unlink()
-    assert not hasattr(rows, "_repr_html_")
-    assert repr(rows).startswith("SeqFrame (2 columns)\n  'g': int64\n")
-    assert repr(rows).endswith("\nsorted by: 'g'")
+    assert repr(rows) == DESCRIBED
+
+
+def _ipython_display(value):
+    formatter = pytest.importorskip("IPython.core.formatters").DisplayFormatter()
+    data, _ = formatter.format(value)
+    assert set(data) == {"text/plain"}
+    return data["text/plain"]
+
+
+@pytest.mark.parametrize("display", [repr, str, _ipython_display], ids=["repr", "str", "ipython"])
+def test_displaying_first_does_not_call_the_grouping_lambda(source, display):
+    # The lambda runs when the rows are first needed. It may execute a query
+    # itself, and it reads its closure then, so a display must not run it.
+    calls = []
+    cutoff = 1
+
+    def key(r):
+        calls.append(cutoff)
+        return r.g > cutoff
+
+    rows = SeqFrame.read_parquet(str(source)).sort("g").group_ordered(key).first()
+    assert display(rows) == DESCRIBED
+    assert calls == []
+    cutoff = 3
+    assert [row["g"] for row in rows.to_dicts()] == [1]
+    assert set(calls) == {3}
+    assert display(rows) == DESCRIBED
+
+
+@pytest.mark.parametrize("name", ["_repr_html_", "_ipython_canary_method_should_not_exist_", "no_such_method"])
+def test_a_missing_attribute_of_first_does_not_call_the_grouping_lambda(source, name):
+    def key(r):
+        raise AssertionError("the grouping lambda was called")
+
+    rows = SeqFrame.read_parquet(str(source)).sort("g").group_ordered(key).first()
+    assert not hasattr(rows, name)
