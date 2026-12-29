@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import io
 import json
@@ -294,11 +295,25 @@ def test_old_dev_builds_is_quiet_up_to_the_threshold(index, capsys):
     assert not summary.exists()
 
 
-def test_old_dev_builds_does_not_fail_when_the_index_is_unreachable(monkeypatch, capsys):
-    def unreachable(request, timeout):
-        raise old_dev_builds.urllib.error.URLError("down")
+def _unreachable(request, timeout):
+    raise old_dev_builds.urllib.error.URLError("down")
 
-    monkeypatch.setattr(old_dev_builds.urllib.request, "urlopen", unreachable)
+
+def _cut_off(request, timeout):
+    """A 200 response whose connection closes before the promised body is complete."""
+
+    class Socket:
+        def makefile(self, mode):
+            return io.BytesIO(b'HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{"releases":')
+
+    response = http.client.HTTPResponse(Socket())  # type: ignore[arg-type]
+    response.begin()
+    return response
+
+
+@pytest.mark.parametrize("urlopen", [_unreachable, _cut_off])
+def test_old_dev_builds_does_not_fail_when_the_index_cannot_be_read(monkeypatch, capsys, urlopen):
+    monkeypatch.setattr(old_dev_builds.urllib.request, "urlopen", urlopen)
     assert _run_old_dev_builds(keep=2, warn_above=3) == 0
     assert "::warning title=Dev builds not counted::" in capsys.readouterr().out
 

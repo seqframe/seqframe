@@ -16,6 +16,7 @@ is a warning too, not a failure. Only the standard library is used.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -23,7 +24,7 @@ import sys
 import urllib.request
 
 PROJECT = "seqframe"
-# The versions tools/dev_version.py stamps end in the commit's time.
+# The versions tools/dev_version.py stamps end in a number that grows with each commit.
 DEV_VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?\.dev(\d+)")
 
 
@@ -46,7 +47,7 @@ def dev_builds(index: str) -> dict[str, int]:
 def report(index: str, keep: int, warn_above: int) -> None:
     try:
         builds = dev_builds(index)
-    except (OSError, ValueError, KeyError) as e:
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as e:
         print(f"::warning title=Dev builds not counted::could not read {index}: {type(e).__name__}")
         return
     print(f"{index} holds {len(builds)} dev builds, {sum(builds.values()) / 1e6:.0f} MB")
