@@ -104,7 +104,13 @@ jobs:
       - name: Run the tests that read documentation
         run: |
           tests="$(python3 tools/ci_changes.py docs-tests)"
-          uv run --no-sync pytest $tests -n 4 --dist worksteal -v -rs --durations=10
+          uv run --no-sync python -m pytest $tests -n 4 --dist worksteal -v -rs --durations=10 -p tools.pytest_file_audit --file-audit "$RUNNER_TEMP/file-audit"
+
+      # As in build-and-test. A page these tests read can start to link to an
+      # anchor of a page no check read before; without this, the next full
+      # run would fail for it, in a pull request that did not change either.
+      - name: Check the documentation the tests read against the skip rules
+        run: uv run --no-sync python tools/ci_changes.py audit "$RUNNER_TEMP"/file-audit/*.txt
 
       - name: Check nothing resynced the environment or rebuilt the extension
         run: |

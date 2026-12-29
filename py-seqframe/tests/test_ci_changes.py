@@ -312,6 +312,17 @@ def test_the_audit_fails_on_a_read_a_documentation_change_would_skip(tmp_path, c
     assert message in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("job", ["docs-checks", "build-and-test"])
+def test_each_job_that_runs_the_tests_audits_what_they_read(job):
+    # A documentation change can make a test read a new page, by linking to
+    # one of its anchors, so docs-checks needs the audit as the full run does.
+    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    body = re.split(r"^  ([\w-]+):$", text, flags=re.MULTILINE)
+    steps = body[body.index(job) + 1]
+    run = steps.index('-p tools.pytest_file_audit --file-audit "$RUNNER_TEMP/file-audit"\n')
+    assert steps.index('tools/ci_changes.py audit "$RUNNER_TEMP"/file-audit/*.txt\n') > run
+
+
 def test_the_audit_plugin_records_the_tracked_files_and_the_test_that_opened_each(repo, tmp_path):
     (repo / "notes.txt").write_text("untracked\n")
     (repo / "test_reads.py").write_text(

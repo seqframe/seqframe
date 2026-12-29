@@ -22,7 +22,7 @@ This page records what was done, after the fact:
   requests merge sooner ("What a documentation change runs" below).
 - `tools/ci_changes.py` holds the path rules that decide it, with tests, and
   measures them against `main`'s history. `tools/pytest_file_audit.py`
-  checks them on every full run against the files the tests open.
+  checks them against the files the tests open, wherever CI runs the tests.
 
 ## The gate
 
@@ -202,6 +202,9 @@ fails there and updates the rules. The audit sees only Python's `open`: a
 file a Rust test compiles in is found by `test_ci_changes.py` instead
 (`trade-offs.md`, which `src/rule_inventory.rs` includes, is `full` for that
 reason), and a page read only by a subprocess is still found by review alone.
+`docs-checks` runs the same audit: an edit to a page the tests read can add a
+link to an anchor of an unread page, which the link test then opens. Without
+the audit that pull request would pass, and the next full run would fail.
 
 **Removed pages.** The link test in `test_api_reference.py` only asks whether
 a link's target exists, which opens nothing, so the audit cannot see that it

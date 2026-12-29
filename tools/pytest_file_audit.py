@@ -5,8 +5,8 @@ read the rest. This plugin tests both claims against a run: it installs an
 audit hook for Python's `open` event, keeps each opened path that git tracks
 with the test that was running (`file::test`, without parameters) or the file
 being collected, and when the process ends writes them, one `path<TAB>reader`
-per line, to a file of its own in the directory given. `ci.yml` does this on
-every full run:
+per line, to a file of its own in the directory given. `ci.yml` does this
+wherever it runs these tests; on a full run:
 
     python -m pytest py-seqframe/tests/ -p tools.pytest_file_audit --file-audit DIR
     python tools/ci_changes.py audit DIR/*.txt

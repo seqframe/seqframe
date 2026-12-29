@@ -29,7 +29,7 @@ removed. `history` classifies
 each first-parent commit of a range against its first parent: on `main`,
 where every pull request is squash-merged, that is one line per pull request.
 `docs-tests` prints `DOCS_TESTS` as pytest arguments. `audit` reads which test
-opened which file in a full run (`tools/pytest_file_audit.py`) and fails if
+opened which file in a run (`tools/pytest_file_audit.py`) and fails if
 the rules would have skipped one of those reads: a test that opened
 documentation the rules say no check reads, or one missing from `DOCS_TESTS`
 that opened documentation the rules say tests read.
