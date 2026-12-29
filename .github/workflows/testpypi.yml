@@ -1,0 +1,223 @@
+name: TestPyPI
+
+# Publishes Linux-only abi3 dev wheels to TestPyPI on pushes to main, leaving
+# release.yml dedicated to v* tag releases to PyPI.
+#
+# - Stamps [project].version in pyproject.toml (without touching Cargo.toml or
+#   committing back) using tools/dev_version.py so each run produces a unique
+#   PEP 440 dev version that sorts above an already-tagged release.
+# - Builds the sdist once, then builds both manylinux_2_28 abi3-py313 wheels
+#   (x86_64 and aarch64) from it with the pinned Rust toolchain and no cache.
+# - Smoke-tests each wheel in a clean Python 3.13 virtual environment with the
+#   README Quickstart before publishing.
+# - Uploads only the Linux wheels (not the sdist) to TestPyPI via Trusted
+#   Publishing (OIDC). The `testpypi` environment must allow `main` and be
+#   registered as a trusted publisher for this workflow file on TestPyPI.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**/*.md"
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - "CONTRIBUTING.md"
+      - "CODE_OF_CONDUCT.md"
+      - "SECURITY.md"
+      - "skills/**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/testpypi.yml
+      - tools/dev_version.py
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || (github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  sdist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Stamp the dev version
+        id: version
+        run: python3 tools/dev_version.py stamp --pyproject pyproject.toml --run-number "${{ github.run_number }}"
+
+      - name: Build the sdist
+        uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: --out dist
+
+      - name: Check the sdist's contents
+        run: |
+          python - dist/*.tar.gz <<'EOF'
+          import re, sys, tarfile
+          allowed = re.compile(
+              r"(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|pyproject\.toml|PKG-INFO|LICENSE|README\.md|CHANGELOG\.md"
+              r"|src/.+\.rs|py-seqframe/seqframe/.+\.(py|pyi|typed))"
+          )
+          with tarfile.open(sys.argv[1]) as sdist:
+              names = [m.name.split("/", 1)[1] for m in sdist.getmembers() if m.isfile()]
+          stray = [n for n in names if not allowed.fullmatch(n)]
+          assert not stray, f"files a build does not need: {stray}"
+          for needed in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml", "LICENSE", "src/lib.rs", "py-seqframe/seqframe/__init__.py"):
+              assert needed in names, f"{needed} is missing"
+          print(f"{len(names)} files")
+          EOF
+
+      - name: Check the metadata
+        run: |
+          python -m pip install twine
+          twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+
+  wheels:
+    needs: sdist
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - { os: ubuntu-24.04, target: x86_64, manylinux: "2_28" }
+          - { os: ubuntu-24.04-arm, target: aarch64, manylinux: "2_28" }
+    runs-on: ${{ matrix.platform.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            README.md
+            examples/stock.csv
+            tools/quickstart_smoke.py
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdist
+          path: sdist
+
+      - name: Unpack the sdist
+        run: |
+          mkdir build
+          tar xzf sdist/*.tar.gz -C build --strip-components 1
+
+      - name: Read the pinned Rust toolchain
+        id: toolchain
+        run: |
+          python3 - build/rust-toolchain.toml <<'EOF'
+          import os, re, sys, tomllib
+          channel = tomllib.load(open(sys.argv[1], "rb"))["toolchain"]["channel"]
+          assert re.fullmatch(r"\d+\.\d+\.\d+", channel), f"not a release channel: {channel!r}"
+          print(f"building with Rust {channel}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"channel={channel}\n")
+          EOF
+
+      - name: Build the wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          working-directory: build
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux }}
+          container: ${{ format('quay.io/pypa/manylinux_{0}_{1}', matrix.platform.manylinux, matrix.platform.target) }}
+          rust-toolchain: ${{ steps.toolchain.outputs.channel }}
+          args: --release --out dist --features pyo3/abi3-py313 -i python3.13
+
+      - name: Check the metadata and the wheel's tag
+        run: |
+          python3 -m venv /tmp/twine
+          /tmp/twine/bin/pip install twine
+          /tmp/twine/bin/twine check --strict build/dist/*.whl
+          ls -l build/dist
+          wheels=(build/dist/*.whl)
+          [ "${#wheels[@]}" -eq 1 ] || { echo "expected one wheel, got ${#wheels[@]}"; exit 1; }
+          case "$(basename "${wheels[0]}")" in
+            seqframe-${{ needs.sdist.outputs.version }}-cp313-abi3-manylinux_2_28_*.whl) ;;
+            *) echo "unexpected wheel name: ${wheels[0]}"; exit 1 ;;
+          esac
+          shasum -a 256 "${wheels[0]}"
+
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: "3.13"
+
+      - name: Smoke-test the wheel in a clean virtual environment
+        env:
+          EXPECTED_VERSION: ${{ needs.sdist.outputs.version }}
+        run: |
+          "${{ steps.python.outputs.python-path }}" -m venv "$RUNNER_TEMP/venv"
+          wheels=(build/dist/*.whl)
+          requirement="$("$RUNNER_TEMP/venv/bin/python" tools/quickstart_smoke.py --requirement README.md)"
+          echo "README installs: $requirement"
+          "$RUNNER_TEMP/venv/bin/pip" install "${wheels[0]}${requirement#seqframe}"
+          "$RUNNER_TEMP/venv/bin/python" - <<'EOF'
+          import os, sys, seqframe, seqframe.seqframe_core
+          expected = os.environ["EXPECTED_VERSION"]
+          assert seqframe.__version__ == expected, f"{seqframe.__version__!r} != {expected!r}"
+          core = os.path.realpath(seqframe.seqframe_core.__file__)
+          assert core.startswith(os.path.realpath(sys.prefix)), core
+          print(seqframe.__version__, core)
+          EOF
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/tools/quickstart_smoke.py" "$GITHUB_WORKSPACE/README.md"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.platform.os }}
+          path: build/dist/*.whl
+
+  publish-testpypi:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [sdist, wheels]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/project/seqframe/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          path: dist
+          merge-multiple: true
+
+      - name: Leave out the files the index already has
+        id: pending
+        run: python3 tools/pending_uploads.py prune https://test.pypi.org dist upload
+
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: steps.pending.outputs.pending == 'true'
+        with:
+          packages-dir: upload/
+          repository-url: https://test.pypi.org/legacy/
+
+      - name: Check the index holds every tested file
+        run: python3 tools/pending_uploads.py verify https://test.pypi.org dist

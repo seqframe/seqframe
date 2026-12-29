@@ -1,0 +1,211 @@
+"""Unit tests for tools/dev_version.py and .github/workflows/testpypi.yml."""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "testpypi.yml"
+WORKFLOW_TEXT = WORKFLOW_PATH.read_text(encoding="utf-8")
+
+
+def _load_tool(name: str):
+    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / "tools" / f"{name}.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+dev_version = _load_tool("dev_version")
+pending_uploads = _load_tool("pending_uploads")
+
+
+def _uncommented(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _top_level(text: str, key: str) -> str:
+    match = re.search(rf"^{key}:\n((?:[ #].*\n|\n)*)", text, re.MULTILINE)
+    assert match, key
+    return _uncommented(match.group(1))
+
+
+def _jobs(text: str) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for match in re.finditer(
+        r"^  ([\w-]+):\n((?:    .*\n|\s*\n|  #.*\n)*)",
+        _top_level(text, "jobs") + "\n",
+        re.MULTILINE,
+    ):
+        found[match.group(1)] = match.group(2)
+    return found
+
+
+def _key(job: str, name: str) -> str | None:
+    match = re.search(rf"^    {name}: (.+)$", job, re.MULTILINE)
+    return match.group(1).strip() if match else None
+
+
+JOBS = _jobs(WORKFLOW_TEXT)
+
+
+# --------------------------------------------------------------------------
+# tools/dev_version.py
+# --------------------------------------------------------------------------
+
+
+def test_compute_dev_version_bumps_patch_when_release_tag_exists():
+    assert dev_version.compute_dev_version("0.3.0", 42, {"v0.2.1", "v0.3.0"}) == "0.3.1.dev42"
+
+
+def test_compute_dev_version_uses_base_when_release_tag_is_absent():
+    assert dev_version.compute_dev_version("0.4.0", 7, {"v0.3.0"}) == "0.4.0.dev7"
+
+
+def test_compute_dev_version_supports_untagged_prerelease():
+    assert dev_version.compute_dev_version("0.4.0a1", 3, {"v0.3.0"}) == "0.4.0a1.dev3"
+    assert dev_version.compute_dev_version("0.4.0b2", 4, set()) == "0.4.0b2.dev4"
+    assert dev_version.compute_dev_version("0.4.0rc1", 5, set()) == "0.4.0rc1.dev5"
+
+
+def test_compute_dev_version_rejects_tagged_prerelease():
+    with pytest.raises(SystemExit, match="v0.4.0a1 already exists"):
+        dev_version.compute_dev_version("0.4.0a1", 3, {"v0.4.0a1"})
+
+
+@pytest.mark.parametrize("run_number", [0, -1, -100])
+def test_compute_dev_version_rejects_non_positive_run_number(run_number):
+    with pytest.raises(SystemExit, match="run_number"):
+        dev_version.compute_dev_version("0.3.0", run_number, set())
+
+
+@pytest.mark.parametrize("base", ["0.3", "0.3.0.dev1", "0.3.0-dev.1", "0.3.0+local", "invalid"])
+def test_compute_dev_version_rejects_unsupported_formats(base):
+    with pytest.raises(SystemExit, match="unsupported base version"):
+        dev_version.compute_dev_version(base, 1, set())
+
+
+def test_rewrite_project_version_updates_only_project_section():
+    sample = (
+        '[build-system]\n'
+        'requires = ["maturin"]\n'
+        '\n'
+        '[project]\n'
+        'name = "seqframe"\n'
+        '# Keep this comment\n'
+        'version = "0.3.0"  # release version\n'
+        '\n'
+        '[tool.other]\n'
+        'version = "9.9.9"\n'
+    )
+    updated = dev_version.rewrite_project_version(sample, "0.3.1.dev12")
+    assert updated == (
+        '[build-system]\n'
+        'requires = ["maturin"]\n'
+        '\n'
+        '[project]\n'
+        'name = "seqframe"\n'
+        '# Keep this comment\n'
+        'version = "0.3.1.dev12"  # release version\n'
+        '\n'
+        '[tool.other]\n'
+        'version = "9.9.9"\n'
+    )
+    parsed = tomllib.loads(updated)
+    assert parsed["project"]["version"] == "0.3.1.dev12"
+    assert parsed["tool"]["other"]["version"] == "9.9.9"
+
+
+def test_rewrite_project_version_requires_single_entry():
+    missing = '[project]\nname = "seqframe"\n'
+    with pytest.raises(SystemExit, match="found 0"):
+        dev_version.rewrite_project_version(missing, "0.3.1.dev1")
+
+    duplicate = '[project]\nversion = "0.3.0"\nversion = "0.3.1"\n'
+    with pytest.raises(SystemExit, match="found 2"):
+        dev_version.rewrite_project_version(duplicate, "0.3.1.dev1")
+
+
+def test_stamp_end_to_end_on_pyproject_copy(tmp_path, monkeypatch):
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    output = tmp_path / "github_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+
+    stamped = dev_version.stamp(pyproject, run_number=42, tags={"v0.3.0"})
+    assert stamped == "0.3.1.dev42"
+    assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == "0.3.1.dev42"
+    assert output.read_text(encoding="utf-8") == "version=0.3.1.dev42\n"
+
+    # Filenames produced for this version must be accepted by pending_uploads.py.
+    names = [
+        f"seqframe-{stamped}-cp313-abi3-manylinux_2_28_x86_64.whl",
+        f"seqframe-{stamped}-cp313-abi3-manylinux_2_28_aarch64.whl",
+    ]
+    assert pending_uploads.release_version(names) == stamped
+
+
+# --------------------------------------------------------------------------
+# .github/workflows/testpypi.yml
+# --------------------------------------------------------------------------
+
+
+def test_workflow_name_and_triggers():
+    assert re.search(r"^name: TestPyPI$", WORKFLOW_TEXT, re.MULTILINE)
+    on_block = _top_level(WORKFLOW_TEXT, "on")
+    assert re.findall(r"^  (\w+):", on_block, re.MULTILINE) == ["push", "pull_request", "workflow_dispatch"]
+    assert "    branches: [main]\n" in on_block
+    assert "tags:" not in on_block
+    assert "      - .github/workflows/testpypi.yml\n" in on_block
+    assert "      - tools/dev_version.py\n" in on_block
+
+
+def test_workflow_jobs_timeouts_and_guards():
+    assert list(JOBS) == ["sdist", "wheels", "publish-testpypi"]
+    uncommented = _uncommented(WORKFLOW_TEXT)
+    assert "continue-on-error" not in uncommented
+    assert "actions/cache" not in uncommented
+    for name, job in JOBS.items():
+        minutes = _key(job, "timeout-minutes")
+        assert minutes is not None and minutes.isdigit(), f"{name} missing timeout-minutes"
+
+
+def test_wheels_builds_only_linux_abi3_with_pinned_toolchain():
+    wheels = JOBS["wheels"]
+    listed = re.findall(r"^          - \{ (.+) \}$", wheels, re.MULTILINE)
+    assert listed == [
+        'os: ubuntu-24.04, target: x86_64, manylinux: "2_28"',
+        'os: ubuntu-24.04-arm, target: aarch64, manylinux: "2_28"',
+    ]
+    assert "macos" not in _uncommented(wheels).lower()
+    assert "build/rust-toolchain.toml" in wheels
+    assert "rust-toolchain: ${{ steps.toolchain.outputs.channel }}" in wheels
+    assert "args: --release --out dist --features pyo3/abi3-py313 -i python3.13\n" in wheels
+    assert "seqframe-${{ needs.sdist.outputs.version }}-cp313-abi3-manylinux_2_28_*.whl) ;;" in wheels
+
+
+def test_publish_testpypi_targets_only_main_and_testpypi_wheels():
+    publish = JOBS["publish-testpypi"]
+    assert _key(publish, "if") == "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    assert _key(publish, "needs") == "[sdist, wheels]"
+    assert "name: testpypi\n" in publish
+    assert "repository-url: https://test.pypi.org/legacy/\n" in publish
+    assert "https://pypi.org" not in _uncommented(WORKFLOW_TEXT)
+    assert "pattern: wheels-*" in publish
+    assert "name: sdist" not in publish
+    assert "python3 tools/pending_uploads.py prune https://test.pypi.org dist upload" in publish
+    assert "python3 tools/pending_uploads.py verify https://test.pypi.org dist" in publish
+
+
+def test_concurrency_cancels_only_pull_requests():
+    conc = _top_level(WORKFLOW_TEXT, "concurrency")
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in conc
+    assert "github.event.pull_request.number" in conc
+    assert "github.run_id" in conc
+    assert "github.ref" in conc
