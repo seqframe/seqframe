@@ -133,9 +133,22 @@ def test_rewrite_project_version_requires_single_entry():
         dev_version.rewrite_project_version(duplicate, "0.3.1.dev1")
 
 
-def test_stamp_end_to_end_on_pyproject_copy(tmp_path, monkeypatch):
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), encoding="utf-8")
+def _write_pyproject(directory: Path, version: str) -> Path:
+    pyproject = directory / "pyproject.toml"
+    pyproject.write_text(f'[project]\nname = "seqframe"\nversion = "{version}"\n', encoding="utf-8")
+    return pyproject
+
+
+def _assert_accepted_by_pending_uploads(version: str) -> None:
+    names = [
+        f"seqframe-{version}-cp313-abi3-manylinux_2_28_x86_64.whl",
+        f"seqframe-{version}-cp313-abi3-manylinux_2_28_aarch64.whl",
+    ]
+    assert pending_uploads.release_version(names) == version
+
+
+def test_stamp_rewrites_pyproject_and_emits_output(tmp_path, monkeypatch):
+    pyproject = _write_pyproject(tmp_path, "0.3.0")
     output = tmp_path / "github_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
@@ -143,18 +156,24 @@ def test_stamp_end_to_end_on_pyproject_copy(tmp_path, monkeypatch):
     assert stamped == "0.3.1.dev1798523834"
     assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == "0.3.1.dev1798523834"
     assert output.read_text(encoding="utf-8") == "version=0.3.1.dev1798523834\n"
+    _assert_accepted_by_pending_uploads(stamped)
 
-    # Filenames produced for this version must be accepted by pending_uploads.py.
-    names = [
-        f"seqframe-{stamped}-cp313-abi3-manylinux_2_28_x86_64.whl",
-        f"seqframe-{stamped}-cp313-abi3-manylinux_2_28_aarch64.whl",
-    ]
-    assert pending_uploads.release_version(names) == stamped
+
+def test_stamp_accepts_the_real_pyproject(tmp_path, monkeypatch):
+    """Whatever version the repository is at, its manifest can be stamped."""
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    base = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+
+    stamped = dev_version.stamp(pyproject, timestamp=1798523834, tags=set())
+    assert stamped == f"{base}.dev1798523834"
+    assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == stamped
+    _assert_accepted_by_pending_uploads(stamped)
 
 
 def test_stamp_defaults_to_current_unix_epoch_seconds(tmp_path, monkeypatch):
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    pyproject = _write_pyproject(tmp_path, "0.3.0")
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
 
     before = int(time.time())
