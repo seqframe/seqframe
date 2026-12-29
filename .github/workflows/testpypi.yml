@@ -5,11 +5,10 @@ name: TestPyPI
 #
 # - Stamps [project].version in pyproject.toml (without touching Cargo.toml or
 #   committing back) using tools/dev_version.py so each commit gets a unique
-#   PEP 440 dev version that sorts above an already-tagged release. The version
-#   depends only on the commit and the release tags older than it, so re-running
-#   an old run cannot publish it as the newest. To resume a partial upload,
-#   re-run the failed jobs only: a rebuilt wheel that differs from the uploaded
-#   one is refused.
+#   PEP 440 dev version that sorts above the release of the version it states.
+#   The version depends only on the commit, so re-running an old run cannot
+#   publish it as the newest. To resume a partial upload, re-run the failed jobs
+#   only: a rebuilt wheel that differs from the uploaded one is refused.
 # - Builds the sdist once, then builds both manylinux_2_28 abi3-py313 wheels
 #   (x86_64 and aarch64) from it with the pinned Rust toolchain and no cache.
 # - Smoke-tests each wheel in a clean Python 3.13 virtual environment with the
@@ -53,9 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # dev_version.py looks for release tags among the commit's ancestors.
+          # dev_version.py reads the commit times of the whole history.
           fetch-depth: 0
-          fetch-tags: true
 
       - uses: actions/setup-python@v7
         with:

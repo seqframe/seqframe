@@ -67,35 +67,31 @@ JOBS = _jobs(WORKFLOW_TEXT)
 # --------------------------------------------------------------------------
 
 
-def test_compute_dev_version_bumps_patch_when_release_tag_exists():
-    assert dev_version.compute_dev_version("0.3.0", 1798523834, {"v0.2.1", "v0.3.0"}) == "0.3.1.dev1798523834"
-
-
-def test_compute_dev_version_uses_base_when_release_tag_is_absent():
-    assert dev_version.compute_dev_version("0.4.0", 1798523834, {"v0.3.0"}) == "0.4.0.dev1798523834"
-
-
-def test_compute_dev_version_supports_untagged_prerelease():
-    assert dev_version.compute_dev_version("0.4.0a1", 1798523834, {"v0.3.0"}) == "0.4.0a1.dev1798523834"
-    assert dev_version.compute_dev_version("0.4.0b2", 1798523835, set()) == "0.4.0b2.dev1798523835"
-    assert dev_version.compute_dev_version("0.4.0rc1", 1798523836, set()) == "0.4.0rc1.dev1798523836"
-
-
-def test_compute_dev_version_rejects_tagged_prerelease():
-    with pytest.raises(SystemExit, match="v0.4.0a1 already exists"):
-        dev_version.compute_dev_version("0.4.0a1", 1798523834, {"v0.4.0a1"})
+@pytest.mark.parametrize(
+    ("base", "expected"),
+    [
+        ("0.3.0", "0.3.1.dev1798523834"),
+        ("0.3.9", "0.3.10.dev1798523834"),
+        ("0.4.0a1", "0.4.0a2.dev1798523834"),
+        ("0.4.0b9", "0.4.0b10.dev1798523834"),
+        ("0.4.0rc1", "0.4.0rc2.dev1798523834"),
+    ],
+)
+def test_compute_dev_version_is_a_dev_version_of_the_next_one(base, expected):
+    assert dev_version.compute_dev_version(base, 1798523834) == expected
+    assert Version(expected) > Version(base)
 
 
 @pytest.mark.parametrize("timestamp", [0, -1, -100])
 def test_compute_dev_version_rejects_non_positive_timestamp(timestamp):
     with pytest.raises(SystemExit, match="timestamp"):
-        dev_version.compute_dev_version("0.3.0", timestamp, set())
+        dev_version.compute_dev_version("0.3.0", timestamp)
 
 
 @pytest.mark.parametrize("base", ["0.3", "0.3.0.dev1", "0.3.0-dev.1", "0.3.0+local", "invalid"])
 def test_compute_dev_version_rejects_unsupported_formats(base):
     with pytest.raises(SystemExit, match="unsupported base version"):
-        dev_version.compute_dev_version(base, 1, set())
+        dev_version.compute_dev_version(base, 1)
 
 
 def test_rewrite_project_version_updates_only_project_section():
@@ -158,7 +154,7 @@ def test_stamp_rewrites_pyproject_and_emits_output(tmp_path, monkeypatch):
     output = tmp_path / "github_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
-    stamped = dev_version.stamp(pyproject, timestamp=1798523834, tags={"v0.3.0"})
+    stamped = dev_version.stamp(pyproject, timestamp=1798523834)
     assert stamped == "0.3.1.dev1798523834"
     assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == "0.3.1.dev1798523834"
     assert output.read_text(encoding="utf-8") == "version=0.3.1.dev1798523834\n"
@@ -172,8 +168,9 @@ def test_stamp_accepts_the_real_pyproject(tmp_path, monkeypatch):
     base = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
 
-    stamped = dev_version.stamp(pyproject, timestamp=1798523834, tags=set())
-    assert stamped == f"{base}.dev1798523834"
+    stamped = dev_version.stamp(pyproject, timestamp=1798523834)
+    assert Version(stamped) > Version(base)
+    assert Version(stamped).dev == 1798523834
     assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == stamped
     _assert_accepted_by_pending_uploads(stamped)
 
@@ -202,7 +199,7 @@ class _MainBranch:
         ).stdout.strip()
 
     def tag(self, name: str, sha: str, date: int) -> None:
-        """An annotated tag, as every release tag is; it records when it was created."""
+        """An annotated tag, as every release tag is, that carries ``date`` whenever it arrives."""
         self.git("tag", "--annotate", "-m", name, name, sha, date=date)
 
     def push(self, version: str, date: int) -> str:
@@ -224,8 +221,6 @@ def main_branch(tmp_path, monkeypatch) -> _MainBranch:
 
 
 def test_rerun_of_an_older_push_does_not_outrank_a_newer_one(main_branch):
-    release = main_branch.push("0.3.0", 1798520000)
-    main_branch.tag("v0.3.0", release, 1798521000)
     a = main_branch.push("0.3.0", 1798523834)
     b = main_branch.push("0.3.0", 1798524154)
 
@@ -235,19 +230,23 @@ def test_rerun_of_an_older_push_does_not_outrank_a_newer_one(main_branch):
     assert rerun_a == first_a < published_b
 
 
-@pytest.mark.parametrize("tagged", range(4), ids=["parent", "retried", "newer", "tip"])
-def test_release_tagged_after_a_push_does_not_change_its_version(main_branch, tagged):
-    """The tag may be on any commit, as v0.3.0 was put on one with two newer pushes after it."""
-    pushes = [main_branch.push("0.3.0", date) for date in (1798520000, 1798523834, 1798524154, 1798525000)]
+@pytest.mark.parametrize("tagged", range(3), ids=["parent", "retried", "newer"])
+@pytest.mark.parametrize("created", [1798521000, 1798525500], ids=["created-before", "created-after"])
+def test_release_tag_that_arrives_after_the_builds_changes_no_version(main_branch, tagged, created):
+    """A tag can be created before the builds and pushed after them, and be on any commit."""
+    pushes = [main_branch.push("0.3.0", date) for date in (1798520000, 1798523834, 1798524154)]
     published = [main_branch.run_sdist(sha) for sha in pushes]
-    assert published == sorted(set(published))
 
-    main_branch.tag("v0.3.0", pushes[tagged], 1798525500)
-    after_release = main_branch.push("0.3.0", 1798526000)
-
+    main_branch.tag("v0.3.0", pushes[tagged], created)
     assert [main_branch.run_sdist(sha) for sha in pushes] == published
-    assert published[-1] < Version("0.3.0")
-    assert main_branch.run_sdist(after_release) == Version("0.3.1.dev1798526000") > Version("0.3.0")
+
+
+def test_versions_follow_the_commits_across_version_bumps(main_branch):
+    bases = ("0.3.0", "0.3.0", "0.4.0a1", "0.4.0a2", "0.4.0rc1", "0.4.0", "0.4.1", "0.5.0")
+    pushes = [main_branch.push(base, 1798523834 + n) for n, base in enumerate(bases)]
+    stamped = [main_branch.run_sdist(sha) for sha in pushes]
+    assert stamped == sorted(set(stamped))
+    assert all(version > Version(base) for version, base in zip(stamped, bases, strict=True))
 
 
 def test_commits_with_equal_or_earlier_times_get_increasing_versions(main_branch):
@@ -340,7 +339,7 @@ def test_old_dev_builds_rejects_a_threshold_below_keep(keep, warn_above):
 
 def test_old_dev_builds_recognizes_stamped_versions():
     for base in ("0.3.0", "0.4.0a1", "0.4.0rc2"):
-        stamped = dev_version.compute_dev_version(base, 1798523834, set())
+        stamped = dev_version.compute_dev_version(base, 1798523834)
         assert old_dev_builds.DEV_VERSION_RE.fullmatch(stamped), stamped
 
 

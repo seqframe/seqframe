@@ -8,22 +8,20 @@ version never collides with a release or with another commit's build.
 
     python3 tools/dev_version.py stamp --pyproject pyproject.toml [--timestamp EPOCH] [--repo DIR]
 
-When the checked-out commit contains the release tag ``v<base_version>`` and is
-newer than the tag (for example, ``0.3.0`` after ``v0.3.0`` has been released),
-the patch number is bumped by one so the resulting ``0.3.1.dev<epoch>`` sorts
-above the published release under PEP 440. Otherwise
-``<base_version>.dev<epoch>`` is used directly. ``<epoch>`` is the commit time of
-the checked-out commit in Unix epoch seconds, moved past its first parent's
+The version is a dev version of the one after ``pyproject.toml``'s: ``0.3.0``
+becomes ``0.3.1.dev<epoch>`` and ``0.4.0a1`` becomes ``0.4.0a2.dev<epoch>``. Under
+PEP 440 it therefore sorts above the release of the version the commit states,
+whether or not that release is out yet. ``<epoch>`` is the commit time of the
+checked-out commit in Unix epoch seconds, moved past its first parent's
 ``<epoch>`` when it is not later than that, so that no two commits of main share
 one.
 
 A re-run of all jobs builds the original commit again and must give it the same
-version, or an old commit could outrank a newer one published in between. So
-nothing here depends on when it runs: a tag created after the commit is ignored,
-even when it is on that commit or an ancestor, because the first attempt did not
-see it. That takes annotated tags, which record when they were created; a
-lightweight tag counts as being as old as the commit it is on. Both lookups need
-the commit's full history, so a shallow clone is not enough.
+version, or an old commit could outrank a newer one published in between. So the
+version comes from the commit and its history alone. Release tags are left out on
+purpose: one can reach the repository after later commits were built, whatever
+commit it is on and whatever date it carries. The history must be complete, so a
+shallow clone is not enough.
 
 Only the standard library is used.
 """
@@ -36,11 +34,10 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Collection
 from pathlib import Path
 
 FINAL_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-PRERELEASE_VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+(?:a|b|rc)\d+)$")
+PRERELEASE_VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+(?:a|b|rc))(\d+)$")
 SECTION_HEADER_RE = re.compile(r"^\[")
 PROJECT_HEADER_RE = re.compile(r"^\[project\]\s*$")
 VERSION_LINE_RE = re.compile(r'^(version\s*=\s*)"([^"]+)"(\s*(?:#.*)?)$')
@@ -55,15 +52,6 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout
 
 
-def contained_tags(repo: Path, before: int) -> set[str]:
-    """Return the tags on the checked-out commit or its ancestors that were created before ``before``."""
-    listing = _git(
-        repo, "for-each-ref", "--merged", "HEAD", "--format=%(creatordate:unix) %(refname:strip=2)", "refs/tags"
-    )
-    created = (line.split(maxsplit=1) for line in listing.splitlines())
-    return {name for date, name in created if int(date) < before}
-
-
 def commit_timestamp(repo: Path) -> int:
     """Return the checked-out commit's time in Unix epoch seconds, made later than its first parent's."""
     timestamp = 0
@@ -72,25 +60,19 @@ def commit_timestamp(repo: Path) -> int:
     return timestamp
 
 
-def compute_dev_version(base_version: str, timestamp: int, tags: Collection[str]) -> str:
-    """Compute a PEP 440 dev version from ``base_version``, Unix ``timestamp``, and git tags."""
+def compute_dev_version(base_version: str, timestamp: int) -> str:
+    """Compute the PEP 440 dev version of the version after ``base_version``."""
     if timestamp < 1:
         raise SystemExit(f"timestamp must be >= 1, got {timestamp}")
 
     final_match = FINAL_VERSION_RE.fullmatch(base_version)
     if final_match is not None:
-        if f"v{base_version}" in tags:
-            major, minor, patch = (int(part) for part in final_match.groups())
-            return f"{major}.{minor}.{patch + 1}.dev{timestamp}"
-        return f"{base_version}.dev{timestamp}"
+        major, minor, patch = (int(part) for part in final_match.groups())
+        return f"{major}.{minor}.{patch + 1}.dev{timestamp}"
 
     pre_match = PRERELEASE_VERSION_RE.fullmatch(base_version)
     if pre_match is not None:
-        if f"v{base_version}" in tags:
-            raise SystemExit(
-                f"tag v{base_version} already exists; cannot infer the next version from a tagged pre-release"
-            )
-        return f"{base_version}.dev{timestamp}"
+        return f"{pre_match.group(1)}{int(pre_match.group(2)) + 1}.dev{timestamp}"
 
     raise SystemExit(f"unsupported base version: {base_version!r}")
 
@@ -141,7 +123,6 @@ def rewrite_project_version(text: str, new_version: str) -> str:
 def stamp(
     pyproject: Path,
     timestamp: int | None = None,
-    tags: Collection[str] | None = None,
     repo: Path | None = None,
 ) -> str:
     """Stamp ``pyproject`` with a computed dev version and emit it to ``GITHUB_OUTPUT``."""
@@ -149,8 +130,7 @@ def stamp(
     base_version = tomllib.loads(text)["project"]["version"]
     git_dir = repo if repo is not None else pyproject.parent
     epoch = commit_timestamp(git_dir) if timestamp is None else timestamp
-    tag_set = contained_tags(git_dir, before=epoch) if tags is None else tags
-    dev_version = compute_dev_version(base_version, epoch, tag_set)
+    dev_version = compute_dev_version(base_version, epoch)
     updated = rewrite_project_version(text, dev_version)
     pyproject.write_text(updated, encoding="utf-8")
 
@@ -179,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         "--repo",
         type=Path,
         default=None,
-        help="Git repository directory for reading the commit and its tags (defaults to pyproject's parent directory)",
+        help="Git repository directory for reading the commit's time (defaults to pyproject's parent directory)",
     )
 
     args = parser.parse_args(argv)
