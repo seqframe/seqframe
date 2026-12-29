@@ -280,3 +280,14 @@ def test_count_of_an_unloaded_or_missing_column_raises_as_the_materialized_rows_
         _reference(t, pred)
     with pytest.raises(type(reference.value)):
         t.group_ordered(pred).first().count()
+
+
+def test_the_count_evaluates_only_the_rows_a_head_keeps(engine_layout):
+    """The predicate divides by zero on the third row only, so a count that
+    read past ``head(2)`` would raise."""
+    t = SeqFrame.from_arrow(pa.table({"i": [0, 1, 2], "x": [1, 1, 0]})).sort("i")
+    pred = lambda r: r.x.shift(1) > r.x / r.x  # noqa: E731
+    for n, expected in [(0, 0), (1, 1), (2, 1)]:
+        assert t.head(n).group_ordered(pred).first().count() == _reference(t.head(n), pred) == expected
+    with pytest.raises(ValueError, match="Divide by zero"):
+        t.head(3).group_ordered(pred).first().count()

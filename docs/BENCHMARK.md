@@ -276,12 +276,16 @@ of these hold:
    (`r.c.shift(1) != r.c`), other comparisons (`>=`, `<`, `==`), `shift(n)`
    with `n != 1`, string columns, and `is_null()` all fall outside it.
 
-When condition 1 or 3 fails, a DataFusion plan counts the groups: one window
-computes the predicate and each row's position in the declared order, and the
-rows that start a group are counted. It takes any grouping expression and any
-source, a directory included, reads only the columns the predicate and the
-declared order name, and does not collect them. It runs on one thread, where
-the kernel uses all of them, so the kernel stays much faster on its shape.
+When condition 1 or 3 fails, a DataFusion plan counts the groups: it computes
+the predicate and each row's position in the declared order with window
+functions, and counts the rows that start a group. It takes any grouping
+expression and any source, a directory included, reads only the columns the
+predicate and the declared order name, and does not collect them. For the
+sessionization query below, both come from one window that streams on one
+thread, where the kernel uses all of them, so the kernel stays much faster on
+its shape. A `shift` with a `partition_by` or an order of its own needs a
+window, and possibly a sort, of its own, which the table below does not
+measure.
 
 #578 introduced that plan. Sessionization over 10M rows with an Int64 key
 (500,000 groups, 4 CPUs, median of three runs after a warm-up, peak memory of

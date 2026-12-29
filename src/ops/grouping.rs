@@ -218,8 +218,9 @@ struct WorkingColumns<'a> {
     pos: &'a str,
 }
 
-/// `df` with two columns more, both computed in one window node over the
-/// declared order: `working.boundary`, whether the row differs from the one
+/// `df` with two columns more, computed over the declared order, in one window
+/// node unless the grouping expression has a window with a partition or an
+/// order of its own: `working.boundary`, whether the row differs from the one
 /// before it as the grouping expression says, and `working.pos`, the row's
 /// position from 1. View columns of the input come back as their plain types,
 /// in which case the schema the columns then have is returned too.
@@ -845,8 +846,9 @@ mod tests {
         rendered
     }
 
-    /// The count needs one window node, which streams, and reads neither the
-    /// grouping columns nor the columns the predicate does not name (#578).
+    /// The count of a `shift` over the declared order needs one window node,
+    /// which streams, and reads neither the grouping columns nor the columns
+    /// the predicate does not name (#578).
     #[test]
     fn the_count_plans_one_streaming_window_over_the_columns_it_reads() {
         let plan = count_plan();
