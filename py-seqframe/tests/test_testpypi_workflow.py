@@ -190,6 +190,16 @@ def test_wheels_builds_only_linux_abi3_with_pinned_toolchain():
     assert "seqframe-${{ needs.sdist.outputs.version }}-cp313-abi3-manylinux_2_28_*.whl) ;;" in wheels
 
 
+def test_wheels_isolates_sparse_checkout_from_build_directory():
+    wheels = JOBS["wheels"]
+    assert "          path: repo\n" in wheels
+    assert "          sparse-checkout-cone-mode: false\n" in wheels
+    assert "repo/tools/quickstart_smoke.py --requirement repo/README.md" in wheels
+    assert "$GITHUB_WORKSPACE/repo/tools/quickstart_smoke.py" in wheels
+    assert "$GITHUB_WORKSPACE/repo/README.md" in wheels
+    assert '"${requirement} @ file://${wheel}"' in wheels
+
+
 def test_publish_testpypi_targets_only_main_and_testpypi_wheels():
     publish = JOBS["publish-testpypi"]
     assert _key(publish, "if") == "github.event_name == 'push' && github.ref == 'refs/heads/main'"

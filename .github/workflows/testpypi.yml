@@ -105,6 +105,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          path: repo
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
             README.md
             examples/stock.csv
@@ -168,9 +170,10 @@ jobs:
         run: |
           "${{ steps.python.outputs.python-path }}" -m venv "$RUNNER_TEMP/venv"
           wheels=(build/dist/*.whl)
-          requirement="$("$RUNNER_TEMP/venv/bin/python" tools/quickstart_smoke.py --requirement README.md)"
+          wheel="$(realpath "${wheels[0]}")"
+          requirement="$("$RUNNER_TEMP/venv/bin/python" repo/tools/quickstart_smoke.py --requirement repo/README.md)"
           echo "README installs: $requirement"
-          "$RUNNER_TEMP/venv/bin/pip" install "${wheels[0]}${requirement#seqframe}"
+          "$RUNNER_TEMP/venv/bin/pip" install "${requirement} @ file://${wheel}"
           "$RUNNER_TEMP/venv/bin/python" - <<'EOF'
           import os, sys, seqframe, seqframe.seqframe_core
           expected = os.environ["EXPECTED_VERSION"]
@@ -179,7 +182,7 @@ jobs:
           assert core.startswith(os.path.realpath(sys.prefix)), core
           print(seqframe.__version__, core)
           EOF
-          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/tools/quickstart_smoke.py" "$GITHUB_WORKSPACE/README.md"
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/repo/tools/quickstart_smoke.py" "$GITHUB_WORKSPACE/repo/README.md"
 
       - uses: actions/upload-artifact@v7
         with:
