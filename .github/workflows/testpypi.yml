@@ -57,7 +57,7 @@ jobs:
 
       - name: Stamp the dev version
         id: version
-        run: python3 tools/dev_version.py stamp --pyproject pyproject.toml --run-number "${{ github.run_number }}"
+        run: python3 tools/dev_version.py stamp --pyproject pyproject.toml
 
       - name: Build the sdist
         uses: PyO3/maturin-action@v1

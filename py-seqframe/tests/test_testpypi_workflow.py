@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import time
 import tomllib
 from pathlib import Path
 
@@ -61,28 +62,28 @@ JOBS = _jobs(WORKFLOW_TEXT)
 
 
 def test_compute_dev_version_bumps_patch_when_release_tag_exists():
-    assert dev_version.compute_dev_version("0.3.0", 42, {"v0.2.1", "v0.3.0"}) == "0.3.1.dev42"
+    assert dev_version.compute_dev_version("0.3.0", 1798523834, {"v0.2.1", "v0.3.0"}) == "0.3.1.dev1798523834"
 
 
 def test_compute_dev_version_uses_base_when_release_tag_is_absent():
-    assert dev_version.compute_dev_version("0.4.0", 7, {"v0.3.0"}) == "0.4.0.dev7"
+    assert dev_version.compute_dev_version("0.4.0", 1798523834, {"v0.3.0"}) == "0.4.0.dev1798523834"
 
 
 def test_compute_dev_version_supports_untagged_prerelease():
-    assert dev_version.compute_dev_version("0.4.0a1", 3, {"v0.3.0"}) == "0.4.0a1.dev3"
-    assert dev_version.compute_dev_version("0.4.0b2", 4, set()) == "0.4.0b2.dev4"
-    assert dev_version.compute_dev_version("0.4.0rc1", 5, set()) == "0.4.0rc1.dev5"
+    assert dev_version.compute_dev_version("0.4.0a1", 1798523834, {"v0.3.0"}) == "0.4.0a1.dev1798523834"
+    assert dev_version.compute_dev_version("0.4.0b2", 1798523835, set()) == "0.4.0b2.dev1798523835"
+    assert dev_version.compute_dev_version("0.4.0rc1", 1798523836, set()) == "0.4.0rc1.dev1798523836"
 
 
 def test_compute_dev_version_rejects_tagged_prerelease():
     with pytest.raises(SystemExit, match="v0.4.0a1 already exists"):
-        dev_version.compute_dev_version("0.4.0a1", 3, {"v0.4.0a1"})
+        dev_version.compute_dev_version("0.4.0a1", 1798523834, {"v0.4.0a1"})
 
 
-@pytest.mark.parametrize("run_number", [0, -1, -100])
-def test_compute_dev_version_rejects_non_positive_run_number(run_number):
-    with pytest.raises(SystemExit, match="run_number"):
-        dev_version.compute_dev_version("0.3.0", run_number, set())
+@pytest.mark.parametrize("timestamp", [0, -1, -100])
+def test_compute_dev_version_rejects_non_positive_timestamp(timestamp):
+    with pytest.raises(SystemExit, match="timestamp"):
+        dev_version.compute_dev_version("0.3.0", timestamp, set())
 
 
 @pytest.mark.parametrize("base", ["0.3", "0.3.0.dev1", "0.3.0-dev.1", "0.3.0+local", "invalid"])
@@ -138,10 +139,10 @@ def test_stamp_end_to_end_on_pyproject_copy(tmp_path, monkeypatch):
     output = tmp_path / "github_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 
-    stamped = dev_version.stamp(pyproject, run_number=42, tags={"v0.3.0"})
-    assert stamped == "0.3.1.dev42"
-    assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == "0.3.1.dev42"
-    assert output.read_text(encoding="utf-8") == "version=0.3.1.dev42\n"
+    stamped = dev_version.stamp(pyproject, timestamp=1798523834, tags={"v0.3.0"})
+    assert stamped == "0.3.1.dev1798523834"
+    assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == "0.3.1.dev1798523834"
+    assert output.read_text(encoding="utf-8") == "version=0.3.1.dev1798523834\n"
 
     # Filenames produced for this version must be accepted by pending_uploads.py.
     names = [
@@ -149,6 +150,22 @@ def test_stamp_end_to_end_on_pyproject_copy(tmp_path, monkeypatch):
         f"seqframe-{stamped}-cp313-abi3-manylinux_2_28_aarch64.whl",
     ]
     assert pending_uploads.release_version(names) == stamped
+
+
+def test_stamp_defaults_to_current_unix_epoch_seconds(tmp_path, monkeypatch):
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), encoding="utf-8")
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+
+    before = int(time.time())
+    stamped = dev_version.stamp(pyproject, tags={"v0.3.0"})
+    after = int(time.time())
+
+    match = re.fullmatch(r"0\.3\.1\.dev(\d+)", stamped)
+    assert match is not None, stamped
+    epoch = int(match.group(1))
+    assert before <= epoch <= after
+    assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == stamped
 
 
 # --------------------------------------------------------------------------
@@ -174,6 +191,8 @@ def test_workflow_jobs_timeouts_and_guards():
     for name, job in JOBS.items():
         minutes = _key(job, "timeout-minutes")
         assert minutes is not None and minutes.isdigit(), f"{name} missing timeout-minutes"
+    assert "run: python3 tools/dev_version.py stamp --pyproject pyproject.toml\n" in JOBS["sdist"]
+    assert "--run-number" not in _uncommented(JOBS["sdist"])
 
 
 def test_wheels_builds_only_linux_abi3_with_pinned_toolchain():

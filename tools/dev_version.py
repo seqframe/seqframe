@@ -6,12 +6,13 @@ updates only ``[project].version`` in ``pyproject.toml`` in the CI workspace,
 leaving ``Cargo.toml`` untouched so maturin builds a wheel whose PEP 440
 version never collides with a release tag or an earlier run.
 
-    python3 tools/dev_version.py stamp --pyproject pyproject.toml --run-number N [--repo DIR]
+    python3 tools/dev_version.py stamp --pyproject pyproject.toml [--timestamp EPOCH] [--repo DIR]
 
 When ``v<base_version>`` already exists as a git tag (for example, ``0.3.0``
 after ``v0.3.0`` has been released), the patch number is bumped by one so the
-resulting ``0.3.1.devN`` sorts above the published release under PEP 440.
-When the tag does not exist yet, ``<base_version>.devN`` is used directly.
+resulting ``0.3.1.dev<epoch>`` sorts above the published release under PEP 440.
+When the tag does not exist yet, ``<base_version>.dev<epoch>`` is used directly.
+``<epoch>`` is the Unix epoch timestamp in seconds (defaulting to current time).
 
 Only the standard library is used.
 """
@@ -23,6 +24,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Collection
 from pathlib import Path
@@ -50,17 +52,17 @@ def existing_tags(repo: Path) -> set[str]:
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
-def compute_dev_version(base_version: str, run_number: int, tags: Collection[str]) -> str:
-    """Compute a PEP 440 dev version from ``base_version``, ``run_number``, and git tags."""
-    if run_number < 1:
-        raise SystemExit(f"run_number must be >= 1, got {run_number}")
+def compute_dev_version(base_version: str, timestamp: int, tags: Collection[str]) -> str:
+    """Compute a PEP 440 dev version from ``base_version``, Unix ``timestamp``, and git tags."""
+    if timestamp < 1:
+        raise SystemExit(f"timestamp must be >= 1, got {timestamp}")
 
     final_match = FINAL_VERSION_RE.fullmatch(base_version)
     if final_match is not None:
         if f"v{base_version}" in tags:
             major, minor, patch = (int(part) for part in final_match.groups())
-            return f"{major}.{minor}.{patch + 1}.dev{run_number}"
-        return f"{base_version}.dev{run_number}"
+            return f"{major}.{minor}.{patch + 1}.dev{timestamp}"
+        return f"{base_version}.dev{timestamp}"
 
     pre_match = PRERELEASE_VERSION_RE.fullmatch(base_version)
     if pre_match is not None:
@@ -68,7 +70,7 @@ def compute_dev_version(base_version: str, run_number: int, tags: Collection[str
             raise SystemExit(
                 f"tag v{base_version} already exists; cannot infer the next version from a tagged pre-release"
             )
-        return f"{base_version}.dev{run_number}"
+        return f"{base_version}.dev{timestamp}"
 
     raise SystemExit(f"unsupported base version: {base_version!r}")
 
@@ -118,7 +120,7 @@ def rewrite_project_version(text: str, new_version: str) -> str:
 
 def stamp(
     pyproject: Path,
-    run_number: int,
+    timestamp: int | None = None,
     tags: Collection[str] | None = None,
     repo: Path | None = None,
 ) -> str:
@@ -126,7 +128,8 @@ def stamp(
     text = pyproject.read_text(encoding="utf-8")
     base_version = tomllib.loads(text)["project"]["version"]
     tag_set = existing_tags(repo if repo is not None else pyproject.parent) if tags is None else tags
-    dev_version = compute_dev_version(base_version, run_number, tag_set)
+    epoch = int(time.time()) if timestamp is None else timestamp
+    dev_version = compute_dev_version(base_version, epoch, tag_set)
     updated = rewrite_project_version(text, dev_version)
     pyproject.write_text(updated, encoding="utf-8")
 
@@ -145,7 +148,12 @@ def main(argv: list[str] | None = None) -> int:
 
     stamp_parser = subparsers.add_parser("stamp", help="Stamp [project].version with a PEP 440 dev version")
     stamp_parser.add_argument("--pyproject", type=Path, required=True, help="Path to pyproject.toml")
-    stamp_parser.add_argument("--run-number", type=int, required=True, help="Monotonic CI run number (>= 1)")
+    stamp_parser.add_argument(
+        "--timestamp",
+        type=int,
+        default=None,
+        help="Unix epoch timestamp in seconds (defaults to current time)",
+    )
     stamp_parser.add_argument(
         "--repo",
         type=Path,
@@ -155,7 +163,7 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     if args.command == "stamp":
-        stamp(args.pyproject, args.run_number, repo=args.repo)
+        stamp(args.pyproject, timestamp=args.timestamp, repo=args.repo)
         return 0
     raise SystemExit(f"unknown command: {args.command}")
 
