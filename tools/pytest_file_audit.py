@@ -17,7 +17,9 @@ files opened by native code (Arrow, DataFusion and the Rust extension read
 data files without Python's `open`), files compiled into the Rust tests
 (`include_str!`; test_ci_changes.py checks those) and files opened by a
 subprocess, such as a notebook kernel or a script a test runs with
-`sys.executable`. The last are covered by reading the tests, not by this hook
+`sys.executable`. Nor does it see a test that only asks whether a file exists
+(tools/ci_changes.py runs the link tests when a page is removed, for that
+reason). Files a subprocess opens are covered by reading the tests, not by this hook
 (docs/CI_CHANGE_AWARE.md). A read that a helper caches counts for the first
 test of the process that asked for it.
 

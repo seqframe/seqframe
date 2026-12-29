@@ -168,7 +168,7 @@ paths by the rules below, and its decision picks the jobs:
 | Decision | When | Jobs beside `changes` and `ci-gate` |
 | --- | --- | --- |
 | `docs-only` | every path is documentation no check reads | none |
-| `docs-checks` | every path is documentation, and tests read some of it | `docs-checks` |
+| `docs-checks` | every path is documentation, and tests read some of it or the change removes some of it | `docs-checks` |
 | `full` | anything else, or anything unclear | `build-and-test`, `memory-harness` |
 
 **Why a job for the middle case.** Half of the documentation pull requests
@@ -202,6 +202,16 @@ fails there and updates the rules. The audit sees only Python's `open`: a
 file a Rust test compiles in is found by `test_ci_changes.py` instead
 (`trade-offs.md`, which `src/rule_inventory.rs` includes, is `full` for that
 reason), and a page read only by a subprocess is still found by review alone.
+
+**Removed pages.** The link test in `test_api_reference.py` only asks whether
+a link's target exists, which opens nothing, so the audit cannot see that it
+depends on a page such as `docs/USER_MODEL.md`. Removing a page no check
+reads, or renaming it, is therefore `docs-checks` and not `docs-only`, linked
+or not. Working out which pages are linked would let a few removals skip the
+tests, but would repeat the test's link parsing in the rules, and removals
+are rare: this rule changes the decision for none of the 73 commits above. A
+new test outside
+`DOCS_TESTS` that only asks whether a page exists is left to review.
 
 **What is given up.** A documentation change is tested on Python 3.13 only,
 and formatting, clippy, pyright, the tutorials and the memory harness do not
@@ -288,11 +298,13 @@ every later change to that page skip the test that reads it, silently.
   file under `docs/`.
 
 A change is `docs-only` only when every path is in the first group, and
-`docs-checks` when every path is in the first two. A
+`docs-checks` when every path is in the first two, or when all are in the
+first and the change removes one. A
 change with no paths, one with any other path, or a diff git cannot produce (an all-zero
 base, as a new branch's push has, or a commit the checkout lacks) is
 `full`. The diff splits renames (`--no-renames`), so moving a source file
-into `docs/` counts the source path it removes. Paths are read
+into `docs/` counts the source path it removes, and renaming a page counts
+as removing its old name. Paths are read
 NUL-separated, so a name with quotes or tabs is read whole.
 
 **How the documentation dependencies were audited.** By reading: every

@@ -6,7 +6,8 @@ whole change is one of:
 
 - `docs-only`: every path is documentation that no check reads. No other job
   runs.
-- `docs-checks`: every path is documentation, and tests read some of it. Only
+- `docs-checks`: every path is documentation, and tests read some of it or
+  the change removes some of it, which can break a link the tests check. Only
   the `docs-checks` job runs, with the tests `DOCS_TESTS` names.
 - `full`: anything else, including a path no rule names, an empty change and
   a diff git cannot produce. Unknown is always `full`.
@@ -22,7 +23,9 @@ design and the evidence behind the rules.
 
 `diff` lists the paths between two commits with renames split into a
 deletion and an addition, so that moving a source file into `docs/` still
-counts the source path. Its last line is `decision=...`. `history` classifies
+counts the source path, and renaming a page counts as removing the old name.
+Its last line is `decision=...`. `classify` takes each path as edited, not
+removed. `history` classifies
 each first-parent commit of a range against its first parent: on `main`,
 where every pull request is squash-merged, that is one line per pull request.
 `docs-tests` prints `DOCS_TESTS` as pytest arguments. `audit` reads which test
@@ -39,6 +42,7 @@ from __future__ import annotations
 import fnmatch
 import subprocess
 import sys
+from collections.abc import Collection
 from pathlib import Path
 from typing import NamedTuple
 
@@ -107,6 +111,7 @@ RULES: list[tuple[str, str, str]] = [
 ]
 
 UNKNOWN = "no rule names this path"
+REMOVED = "removed; test_api_reference.py checks that links to it resolve"
 ZERO_SHA = "0" * 40
 
 
@@ -129,16 +134,22 @@ def matches(pattern: str, path: str) -> bool:
     return match(pattern.split("/"), path.split("/"))
 
 
-def classify_path(path: str) -> Classified:
+def classify_path(path: str, removed: bool = False) -> Classified:
+    """The path's class by the first rule it matches.
+
+    Removing a page no check reads can still break a link in a page one does:
+    the link test only asks whether the target exists, which opens nothing,
+    so the file audit cannot see that it depends on the page.
+    """
     for pattern, kind, reason in RULES:
         if matches(pattern, path):
-            return Classified(path, kind, reason)
+            return Classified(path, CHECKED, REMOVED) if removed and kind == DOCS else Classified(path, kind, reason)
     return Classified(path, FULL, UNKNOWN)
 
 
-def decide(paths: list[str]) -> tuple[str, list[Classified]]:
-    """The change's decision and each path's class. No paths is `full`."""
-    classified = [classify_path(path) for path in paths]
+def decide(paths: list[str], removed: Collection[str] = ()) -> tuple[str, list[Classified]]:
+    """The change's decision and each path's class; `removed` are the `paths` it deletes. No paths is `full`."""
+    classified = [classify_path(path, path in removed) for path in paths]
     kinds = {p.kind for p in classified}
     if kinds == {DOCS}:
         return "docs-only", classified
@@ -147,13 +158,16 @@ def decide(paths: list[str]) -> tuple[str, list[Classified]]:
     return FULL, classified
 
 
-def changed_paths(base: str, head: str, cwd: str | None = None) -> list[str] | None:
-    """The paths changed between two commits, renames split; None if git cannot tell."""
+def changed_paths(base: str, head: str, cwd: str | None = None, only: str = "") -> list[str] | None:
+    """The paths changed between two commits, renames split; None if git cannot tell.
+
+    `only` keeps the paths with those `git diff --diff-filter` statuses.
+    """
     if not base or not head or base == ZERO_SHA or head == ZERO_SHA:
         return None
     try:
         out = subprocess.run(
-            ["git", "diff", "-z", "--no-renames", "--name-only", base, head, "--"],
+            ["git", "diff", "-z", "--no-renames", "--name-only", *([f"--diff-filter={only}"] if only else []), base, head, "--"],
             cwd=cwd,
             capture_output=True,
             check=True,
@@ -161,6 +175,12 @@ def changed_paths(base: str, head: str, cwd: str | None = None) -> list[str] | N
     except (OSError, subprocess.CalledProcessError):
         return None
     return [p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
+
+
+def decide_diff(base: str, head: str, cwd: str | None = None) -> tuple[str, list[Classified]] | None:
+    """The decision for the change between two commits; None if git cannot tell."""
+    paths, removed = changed_paths(base, head, cwd), changed_paths(base, head, cwd, only="D")
+    return None if paths is None or removed is None else decide(paths, removed)
 
 
 def report(decision: str, classified: list[Classified], why: str | None = None) -> None:
@@ -182,8 +202,8 @@ def history(rev_range: str, cwd: str | None = None) -> int:
     counts = {"docs-only": 0, "docs-checks": 0, FULL: 0}
     for line in log.splitlines():
         sha, _, subject = line.partition("\t")
-        paths = changed_paths(f"{sha}^", sha, cwd)
-        decision = decide(paths)[0] if paths is not None else FULL
+        decided = decide_diff(f"{sha}^", sha, cwd)
+        decision = decided[0] if decided is not None else FULL
         counts[decision] += 1
         print(f"{decision:11}  {sha[:12]}  {subject}")
     total = sum(counts.values())
@@ -218,12 +238,12 @@ def main(argv: list[str]) -> int:
         report(decision, classified, None if args else "no paths given")
         return 0
     if command == "diff" and len(args) == 2:
-        paths = changed_paths(*args)
-        if paths is None:
+        decided = decide_diff(*args)
+        if decided is None:
             report(FULL, [], f"git cannot list the paths between {args[0]} and {args[1]}")
             return 0
-        decision, classified = decide(paths)
-        report(decision, classified, None if paths else "the diff lists no paths")
+        decision, classified = decided
+        report(decision, classified, None if classified else "the diff lists no paths")
         return 0
     if command == "history" and len(args) == 1:
         return history(args[0])

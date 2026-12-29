@@ -212,6 +212,32 @@ def test_moving_source_into_docs_counts_the_source_path(repo):
     assert changes.decide(paths)[0] == "full"
 
 
+def test_removing_or_renaming_a_page_no_check_reads_runs_the_link_tests(repo, capsys, monkeypatch):
+    # README.md is not in the change, so nothing but the removal says that the
+    # link it now breaks needs checking.
+    (repo / "README.md").write_text("[A](docs/a.md)\n")
+    base = commit(repo, "link")
+    git(repo, "mv", "docs/a.md", "docs/b.md")
+    renamed = commit(repo, "rename")
+    git(repo, "rm", "-q", "docs/b.md")
+    removed = commit(repo, "remove")
+    monkeypatch.chdir(repo)
+    for change in ((base, renamed), (renamed, removed)):
+        assert changes.main(["diff", *change]) == 0
+        out = capsys.readouterr().out
+        assert out.splitlines()[-1] == "decision=docs-checks"
+        assert changes.REMOVED in out
+    assert changes.history(f"{base}..{removed}", str(repo)) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "2 commits: 0 docs-only, 2 docs-checks, 0 full"
+    # That decision runs test_links_resolve, with the rest of its file.
+    assert "py-seqframe/tests/test_api_reference.py" in changes.DOCS_TESTS
+
+
+def test_removing_a_path_that_runs_everything_still_does():
+    assert changes.decide(["src/lib.rs"], ["src/lib.rs"])[0] == "full"
+    assert changes.decide(["docs/a.md", "new/file"], ["docs/a.md", "new/file"])[0] == "full"
+
+
 def test_a_path_with_unusual_characters_is_read_whole(repo):
     base = git(repo, "rev-parse", "HEAD")
     (repo / "docs" / "a \"b\"\tc.md").write_text("x\n")
