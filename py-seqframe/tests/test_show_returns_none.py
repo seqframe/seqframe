@@ -1,8 +1,8 @@
 """``SeqFrame.show()`` prints the table and returns ``None`` (contract §7.9, #313).
 
 It used to return the table, so a Jupyter cell ending in ``t.show()`` printed
-the table and then rendered the returned table a second time through
-``_repr_html_``.
+the table and then rendered the returned table a second time. The notebook
+tests also cover a cell that ends in the table itself (#643).
 """
 
 import json
@@ -30,7 +30,8 @@ def test_show_n_returns_none(capsys):
     assert len(rows) == 4
 
 
-def test_notebook_cell_ending_in_show_displays_the_table_once(tmp_path):
+def _run_cell(tmp_path, source):
+    """The outputs of one notebook cell, run in a real IPython kernel."""
     nbformat = pytest.importorskip("nbformat")
     nbclient = pytest.importorskip("nbclient")
     pytest.importorskip("ipykernel")
@@ -38,13 +39,7 @@ def test_notebook_cell_ending_in_show_displays_the_table_once(tmp_path):
     from jupyter_client.manager import KernelManager
 
     nb = nbformat.v4.new_notebook()
-    nb.cells.append(
-        nbformat.v4.new_code_cell(
-            "from seqframe import SeqFrame\n"
-            't = SeqFrame.from_dict({"id": [1, 2, 3], "v": ["a", "b", "c"]})\n'
-            "t.show()"
-        )
-    )
+    nb.cells.append(nbformat.v4.new_code_cell(source))
     # Run the kernel on the interpreter running pytest, so it imports the
     # seqframe under test whatever `python3` kernelspec happens to be installed.
     # Only the private kernel directory is searched, and the native kernel
@@ -64,12 +59,41 @@ def test_notebook_cell_ending_in_show_displays_the_table_once(tmp_path):
     km = KernelManager(kernel_name="seqframe-test", kernel_spec_manager=ksm)
     assert km.kernel_spec.argv[0] == sys.executable
     nbclient.NotebookClient(nb, timeout=120, km=km).execute()
+    return nb.cells[0].outputs
 
-    outputs = nb.cells[0].outputs
+
+def test_notebook_cell_ending_in_show_displays_the_table_once(tmp_path):
+    outputs = _run_cell(
+        tmp_path,
+        "from seqframe import SeqFrame\n"
+        't = SeqFrame.from_dict({"id": [1, 2, 3], "v": ["a", "b", "c"]})\n'
+        "t.show()",
+    )
     assert [o.output_type for o in outputs] == ["stream"], outputs
     assert outputs[0].name == "stdout"
     text = outputs[0].text
     assert sum(1 for line in text.splitlines() if line.startswith("|")) == 4  # header + 3 rows
+
+
+def test_notebook_cell_ending_in_a_table_describes_it_without_reading_the_source(tmp_path):
+    # Contract §3.2 (#643): the cell shows repr and no other form. The source
+    # is gone when the cell ends, so any execution would fail.
+    path = tmp_path / "t.parquet"
+    outputs = _run_cell(
+        tmp_path,
+        "import os\n"
+        "from seqframe import SeqFrame\n"
+        f"path = {str(path)!r}\n"
+        'SeqFrame.from_dict({"id": [1, 2], "v": ["a", "b"]}).write_parquet(path)\n'
+        't = SeqFrame.read_parquet(path).sort("id")\n'
+        "os.remove(path)\n"
+        "t",
+    )
+    assert [o.output_type for o in outputs] == ["execute_result"], outputs
+    assert set(outputs[0].data) == {"text/plain"}
+    text = outputs[0].data["text/plain"]
+    assert text.startswith("SeqFrame (2 columns)\n  'id': int64\n")
+    assert text.endswith("\nsorted by: 'id'")
 
 
 @pytest.mark.parametrize("n", [2**63 - 1, 2**63, 2**64 - 1])

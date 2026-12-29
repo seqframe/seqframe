@@ -39,6 +39,22 @@ _ARROW_TO_PYTHON: dict[str, str] = {
 }
 
 
+def describe_table(schema: dict[str, str], sort_specs: list[tuple[str, bool, bool]]) -> str:
+    """The text of a table's ``repr``, from its schema and its declared order
+    as (column, descending, nulls_last) triples."""
+    if not schema:
+        return "SeqFrame(empty, no schema)"
+
+    lines = [f"SeqFrame ({len(schema)} column{'' if len(schema) == 1 else 's'})"]
+    lines += [f"  {name!r}: {dtype}" for name, dtype in schema.items()]
+    keys = [
+        f"{name!r}{' desc' if desc else ''}{'' if nulls_last else ' nulls first'}"
+        for name, desc, nulls_last in sort_specs
+    ]
+    lines.append(f"sorted by: {', '.join(keys)}" if keys else "no declared sort order")
+    return "\n".join(lines)
+
+
 class SeqFrame(
     IOMixin,
     TransformMixin,
@@ -141,61 +157,22 @@ class SeqFrame(
 
     def __repr__(self) -> str:
         """
-        Return a string representation for REPL / notebook display.
+        Describe the table: its column names, types and declared order.
 
-        Shows table dimensions, column names with types, and a preview.
+        Never executes the query (contract §3.2), so a table can end a
+        notebook cell at no cost and is described even when its source is
+        gone. To see rows, call ``show()``. Names are quoted as Python
+        strings, so a trailing space or a line break in one is visible.
 
         Example:
-            >>> t = SeqFrame.read_csv("data.csv")
-            >>> t  # Shows schema + preview
+            >>> t = SeqFrame.read_csv("data.csv").sort("date", "id", desc=[True, False])
+            >>> t
+            SeqFrame (2 columns)
+              'id': int64
+              'date': date32
+            sorted by: 'date' desc, 'id'
         """
-        if not self._schema:
-            return "SeqFrame(empty, no schema)"
-
-        try:
-            n_rows = self._inner.count()
-        except Exception:
-            n_rows = "?"
-
-        n_cols = len(self._schema)
-        header = f"SeqFrame(rows={n_rows}, cols={n_cols})"
-
-        # Show column info
-        col_info = ", ".join(
-            f"{name}: {dtype}" for name, dtype in self._schema.items()
-        )
-        if len(col_info) > 120:
-            col_info = col_info[:117] + "..."
-
-        # Try to get a preview
-        try:
-            preview = self._inner.show(5)
-        except Exception:
-            preview = "(no data loaded)"
-
-        return f"{header}\nColumns: [{col_info}]\n{preview}"
-
-    def _repr_html_(self, n: int = 10) -> str:
-        """Rich display for Jupyter/IPython.
-
-        Wraps the native ASCII table (``self._inner.show(n)``) in a <pre> block,
-        so it renders without a pandas/pyarrow dependency. Shows the first ``n``
-        rows plus a dimensions caption.
-        """
-        import html as _html
-
-        if not self._schema:
-            return "<pre>SeqFrame(empty, no schema)</pre>"
-        try:
-            n_rows = self._inner.count()
-        except Exception:
-            n_rows = "?"
-        try:
-            preview = self._inner.show(n)
-        except Exception:
-            preview = "(no data loaded)"
-        caption = f"SeqFrame({n_rows} rows &times; {len(self._schema)} cols)"
-        return f"<div><pre>{_html.escape(preview)}</pre><small>{caption}</small></div>"
+        return describe_table(self._schema, self._inner.get_sort_specs())
 
     def __iter__(self):
         """Iterate over rows as dictionaries (``for row in t: row['col']``).

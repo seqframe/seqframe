@@ -52,8 +52,8 @@ orders.show()
 > +----------+------+--------+
 > ```
 >
-> In Jupyter you can also just evaluate `orders` — SeqFrame implements
-> `_repr_html_` and renders a table preview.
+> Evaluating `orders` on its own shows its columns, types and declared order,
+> not its rows: it never runs the query.
 >
 > `show()` prints the table and returns `None`, so it ends a chain: to keep
 > going, continue from the table, not from `show()`.

@@ -614,10 +614,6 @@ cell = "`when(c).then(v)`"
 member = "seqframe.seqframe_core"
 reason = "The native extension module. Its stub types the boundary the Python layer calls (ADR 0012); the v0.5 inventory makes it private, as `_ltseq_core` under the project's earlier name."
 
-[[exclude]]
-member = "SeqFrame._repr_html_"
-reason = "Jupyter's display hook: notebooks call it, users do not. The inventory removes it in v0.5."
-
 # --------------------------------------------------------------------------
 # Names in the v0.5 inventory's "Current API" column that are not members:
 # Python builtins applied to a table, stub-only typing aliases, and names the
@@ -694,6 +690,11 @@ reason = "`x ** y` raises `NotImplementedError` in this package; use `power(x, y
 member = "SeqFrame.align"
 by = "#491 (#488, contract §13.2)"
 replacement = "Build the reference keys as a table and left-join onto it: `SeqFrame.from_dict({\"k\": ref}).join(t, on=\"k\", how=\"left\")`, then sort by the key (or by a position column) to restore the order. See the CHANGELOG (Unreleased → Removed) and the example below."
+
+[[removed]]
+member = "SeqFrame._repr_html_"
+by = "#643 (contract §3.2)"
+replacement = "`t.show()` prints rows, and `t.head().to_pandas()` returns them. A notebook shows `repr(t)`, which lists columns, types and declared order without executing. See the CHANGELOG (Unreleased → Changed)."
 
 [[removed]]
 member = "LinkedTable.to_ltseq"

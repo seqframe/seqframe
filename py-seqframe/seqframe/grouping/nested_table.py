@@ -450,9 +450,8 @@ class _LazyFirstSeqFrame:
     """
     Lazy wrapper returned by NestedTable.first().
 
-    Defers materialization until needed. Intercepts count()/len() to use the
-    fast group_ordered_count() Rust path that avoids building per-row metadata
-    arrays (saves ~0.71s on 100M rows).
+    Defers materialization until needed. count() and len() ask Rust's
+    group_ordered_count(), which computes only where each group starts.
 
     For all other operations, materializes eagerly via flatten().first_row()
     and delegates to the resulting SeqFrame.
@@ -497,23 +496,37 @@ class _LazyFirstSeqFrame:
     # -- Fast path: count / len --
 
     def count(self) -> int:
-        """Fast path: count groups without materializing per-row arrays."""
+        """Count the groups without materializing their first rows."""
         # As flatten() does (#298).
         staged, expr_dict, _ = self._nested._staged_key()
-        # `None` means the kernel does not count this input (an unsupported
-        # predicate, or a Parquet source not read by one file's local path):
-        # count the materialized first rows. An error is a failure and
-        # propagates; a retry would hide it (#152).
-        count = staged.group_ordered_count(expr_dict)
-        if count is None:
-            return self._materialize().count()
-        return count
+        return staged.group_ordered_count(expr_dict)
 
     def __len__(self) -> int:
         return self.count()
 
+    def __repr__(self) -> str:
+        """The table's description, without materializing.
+
+        Materializing calls the grouping lambda, which may itself execute
+        (``lambda r: r.g + t.count()``) and whose closure is read then, so a
+        display that did it could change later results (#643).
+        """
+        from ..core import describe_table
+
+        source = self._materialized if self._materialized is not None else self._nested._seqframe
+        return describe_table(self._schema_cache, source._inner.get_sort_specs())
+
     # -- Delegate everything else to materialized SeqFrame --
 
     def __getattr__(self, name):
-        """Delegate attribute access to the materialized SeqFrame."""
+        """Delegate attribute access to the materialized SeqFrame.
+
+        A name SeqFrame lacks is refused first, without materializing: a
+        notebook looks up several display hooks on every value it shows.
+        """
+        from ..core import SeqFrame
+
+        # _inner is set on each instance, so the class does not have it.
+        if name != "_inner" and not hasattr(SeqFrame, name):
+            raise AttributeError(f"'SeqFrame' object has no attribute {name!r}")
         return getattr(self._materialize(), name)

@@ -1,24 +1,16 @@
-"""The counting kernel's float comparisons against the DataFusion path (#244).
+"""The group count's float comparisons against the materialized groups (#244).
 
-`group_ordered(pred).first().count()` counts with the linear-scan kernel
-when `can_linear_scan` admits the predicate, and otherwise materializes the
-grouped table, whose count is the reference. DataFusion compares floats by
-IEEE 754 totalOrder except that `-0.0` equals `0.0`. The kernel used to call
-Arrow's comparison kernels directly, which apply totalOrder without that
-exception and so put `-0.0` below `0.0`: a zero that changed sign started a
-group for the kernel only. `count()` falls back only when the kernel declines,
-so its count reached the user.
+DataFusion compares floats by IEEE 754 totalOrder except that `-0.0` equals
+`0.0`. `group_ordered(pred).first().count()` used to evaluate these predicates
+with an evaluator of its own that lacked the exception, so a zero that changed
+sign started a group for the count only. #578 removed that evaluator, and the
+count now comes from the boundary DataFusion computes, as the materialized
+groups do; these cases keep the two together.
 
-The predicates cover every Float64 shape the kernel admits (`==`, `!=` and
-`>` between a column, its `shift(1)`, a literal and their difference) over
-data where the two zeros meet each other, NULL, NaN and infinity, in both
-orders.
-
-The NaNs differ in sign and in payload, in the data and in the literals.
-Both paths compare NaNs bit for bit today, while the v0.5 contract (§18)
-makes every NaN one value (#290). The kernel follows the reference only as
-long as that change happens inside `apply_cmp`; if it happens anywhere
-else, these cases fail until the kernel changes too.
+The predicates put `==`, `!=` and `>` between a column, its `shift(1)`, a
+literal and their difference, over data where the two zeros meet each other,
+NULL, NaN and infinity, in both orders. The NaNs differ in sign and in
+payload, in the data and in the literals (#290).
 """
 
 from __future__ import annotations
@@ -100,12 +92,8 @@ def reference(t: SeqFrame, pred) -> int:
 
 
 def kernel(t: SeqFrame, pred) -> int:
-    """The kernel's count. Every predicate here is one the kernel admits, so
-    a decline fails the test instead of passing it vacuously."""
-    count = t._inner.group_ordered_count(t._capture_expr(pred))
-    if count is None:
-        pytest.fail("the kernel declined a Float64 predicate")
-    return count
+    """The count, through the kernel entry `count()` calls."""
+    return t._inner.group_ordered_count(t._capture_expr(pred))
 
 
 def assert_kernel_matches_reference(t: SeqFrame):
@@ -123,8 +111,7 @@ def test_kernel_compares_floats_as_the_reference_does():
 
 @pytest.mark.parametrize("row_group_size", [1, 3, 1000])
 def test_kernel_compares_floats_as_the_reference_does_on_sorted_parquet(tmp_path, row_group_size):
-    # Float predicates have no fused form: the parallel Parquet count hands
-    # them to the general linear-scan path.
+    # Float predicates have no fused form, so the plan counts them here too.
     path = str(tmp_path / "floats.parquet")
     pq.write_table(rows(), path, row_group_size=row_group_size)
     assert_kernel_matches_reference(SeqFrame.read_parquet(path).assume_sorted("i"))

@@ -10,6 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from seqframe import SeqFrame, log, ntile
@@ -150,7 +151,7 @@ def test_constant_folding_keeps_a_float_sum_float(nums):
     assert _col(out, "v")[0] == 5.0
 
 
-# ---- literals in the linear-scan predicate evaluator ----
+# ---- literals in a group count's predicate ----
 
 
 def _reference(t, pred):
@@ -158,10 +159,18 @@ def _reference(t, pred):
 
 
 @pytest.mark.parametrize("literal", [None, date(2024, 1, 1), Decimal("1.5")])
-def test_linear_scan_leaves_other_literal_kinds_to_datafusion(literal):
+def test_group_count_takes_every_literal_kind_as_the_reference_does(literal):
     t = SeqFrame.from_arrow(pa.table({"x": pa.array([1, 1, 3], pa.int64())})).sort("x")
     pred = lambda r: (r.x - r.x.shift(1)) > literal  # noqa: E731
-    assert t._inner.group_ordered_count(t._capture_expr(pred)) is None
+
+    def outcome(count):
+        try:
+            return count()
+        except Exception as error:  # noqa: BLE001 - the class is what is compared
+            return type(error)
+
+    reference = outcome(lambda: _reference(t, pred))
+    assert outcome(lambda: t.group_ordered(pred).first().count()) == reference
 
 
 @pytest.mark.parametrize(
@@ -173,9 +182,7 @@ def test_linear_scan_leaves_other_literal_kinds_to_datafusion(literal):
     ],
 )
 def test_a_none_literal_is_counted_like_the_reference(pred):
-    """`x > None` is NULL on every row. The kernel declines a NULL literal,
-    so these are counted on the general path, as they were when `None`
-    reached the kernel as the string "None" (review of b6cc39f on #225)."""
+    """`x > None` is NULL on every row (review of b6cc39f on #225)."""
     t = SeqFrame.from_arrow(pa.table({"k": [0, 1, 2], "x": pa.array([1, 1, 2], pa.int64())})).sort("k")
     assert t.group_ordered(pred).first().count() == _reference(t, pred)
 
@@ -187,19 +194,19 @@ def test_a_none_literal_is_counted_like_the_reference(pred):
         lambda r: ((r.x - r.x.shift(1)) > 1.0) | (r.x > 3),
     ],
 )
-def test_a_float_threshold_outside_the_fused_shape_is_declined_before_collecting(pred):
-    """Only the fused evaluator reads an integral float as an integer; the
-    multi-pass one has no integer/float comparison. Such a predicate used to
-    be collected and then fail inside the kernel."""
+def test_a_float_threshold_outside_the_fused_shape_is_counted_like_the_reference(pred):
+    """An integer compared with a float outside the kernel's shapes used to be
+    collected and then fail inside the evaluator #578 removed."""
     t = SeqFrame.from_arrow(pa.table({"k": range(5), "x": pa.array([1, 1, 3, 3, 5], pa.int64())})).sort("k")
-    assert t._inner.group_ordered_count(t._capture_expr(pred)) is None
     assert t.group_ordered(pred).first().count() == _reference(t, pred)
 
 
-def test_a_float_threshold_in_the_fused_shape_is_counted_by_the_kernel():
-    t = SeqFrame.from_arrow(pa.table({"k": range(5), "x": pa.array([1, 1, 3, 3, 5], pa.int64())})).sort("k")
+def test_a_float_threshold_in_the_fused_shape_is_counted_by_the_kernel(tmp_path):
+    path = str(tmp_path / "x.parquet")
+    pq.write_table(pa.table({"k": range(5), "x": pa.array([1, 1, 3, 3, 5], pa.int64())}), path, row_group_size=2)
+    t = SeqFrame.read_parquet(path).assume_sorted("k")
     pred = lambda r: (r.x != r.x.shift(1)) | ((r.x - r.x.shift(1)) > 1.0)  # noqa: E731
-    assert t._inner.group_ordered_count(t._capture_expr(pred)) == _reference(t, pred) == 3
+    assert t.group_ordered(pred).first().count() == _reference(t, pred) == 3
 
 
 # ---- literals in search_pattern predicates (design §5 row 20) ----
