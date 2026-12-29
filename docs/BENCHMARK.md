@@ -307,11 +307,9 @@ kernel matches each Parquet row group independently and stitches matches that
 cross row-group boundaries. It runs only when all of these hold:
 
 1. The table comes straight from `read_parquet(...)` on a single file +
-   `assume_sorted(...)`, as in Round 2. A directory currently raises instead
-   of falling back (#217).
+   `assume_sorted(...)`, as in Round 2. A directory takes the general path.
 2. `partition_by` is given, and the partition column is Int32, Int64, UInt32,
-   or UInt64. A string partition column currently raises instead of falling
-   back (#211).
+   or UInt64. A string partition column takes the general path.
 
 Inside the kernel, steps that are all `r.c.s.starts_with("literal")` on one
 string column scan the raw strings with a prefix loop. This depends on the
@@ -326,6 +324,19 @@ batch and evaluates step 1 over the whole batch. Later
 rows where step 1 matched; any other steps are each evaluated over the whole
 batch. Both paths evaluate step predicates with SeqFrame's own evaluator rather
 than DataFusion, and that evaluator has no implicit type coercion (#188).
+
+## Comparing SeqFrame with Other Engines
+
+`bench_vs.py` checks SeqFrame against DuckDB and is quick to run, but it is not
+evidence for a performance claim: both engines share one process, its memory
+column is a difference and not a peak, and it measures whichever build is
+installed. For that, `benchmarks/comparison` measures the published wheel, DuckDB, pandas and
+Polars at pinned versions, each cell in fresh processes, and checks every
+result. A comparative claim links to a report in
+[`benchmarks/comparison/results`](../benchmarks/comparison/results/); how it measures is in
+[its README](../benchmarks/comparison/README.md). The report there now is marked "Not for
+publication": nobody outside the project has reviewed its queries yet, so no claim may
+rest on it.
 
 ## Comparing SeqFrame Builds
 

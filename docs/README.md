@@ -82,6 +82,7 @@ Start here:
 - `docs/NUMERIC_PRECISION.md`: what numeric results guarantee, what exact results were measured to cost, the decisions taken, and the options when you need more precision
 - `docs/LINKING_GUIDE.md`: focused guide for prefix-aliased linking
 - `docs/BENCHMARK.md`: how to run the core and ClickBench benchmarks (see also `benchmarks/README.md`)
+- `benchmarks/comparison/`: SeqFrame against DuckDB, pandas and Polars: the harness, its method and the committed report
 - `docs/BENCHMARK_CROSS_VERSION.md`: comparing SeqFrame builds (tags, commits, wheels) reproducibly
 - `docs/BENCHMARK_AUTORESEARCH.md`: baseline/candidate benchmark comparison, keep/discard evaluation and profiling
 - `docs/ORDERED_BOUNDARY_SUITE.md`: the independent test suite of the ordered boundary kernel (#597): what a kernel must answer, how to run the suite and connect a kernel to it, and what it was checked against
@@ -106,6 +107,7 @@ Start here:
 - `docs/NUMERIC_PRECISION.cn.md`：数值结果的保证、精确计算的实测代价、相关决定，以及需要更高精度时的办法
 - `docs/LINKING_GUIDE.cn.md`：中文 Linking 指南
 - `docs/BENCHMARK.md`：核心基准与 ClickBench 对比的运行说明（另见 `benchmarks/README.md`）
+- `benchmarks/comparison/`：SeqFrame 与 DuckDB、pandas、Polars 的对比：测量工具、方法与已提交的报告（仅有英文版）
 - `docs/BENCHMARK_CROSS_VERSION.md`：可复现地对比 SeqFrame 的不同构建（标签、提交、wheel）（仅有英文版）
 - `docs/BENCHMARK_AUTORESEARCH.md`：baseline/candidate 基准对比、keep/discard 评估与性能剖析
 - `docs/ORDERED_BOUNDARY_SUITE.md`：有序边界内核的独立测试套件（#597）：内核必须给出的结果、如何运行该套件并接入内核，以及套件本身的验证依据（仅有英文版）

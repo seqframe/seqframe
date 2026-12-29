@@ -1,0 +1,7072 @@
+{
+ "schema": "seqframe-comparison/1",
+ "started": "2026-12-28T17:46:53+00:00",
+ "status": "complete",
+ "smoke": false,
+ "harness": {
+  "commit": "3f03916d14373f0c213436f5b520aa42a45e9f63",
+  "dirty": false
+ },
+ "seqframe": {
+  "version": "0.3.0",
+  "commit": "0d6b493bcdad0be8f235480887fbe2f6964999cc",
+  "source": "the wheel on PyPI, by its SHA-256"
+ },
+ "requirements_sha256": "7379b1463b26265b2d98dbb258bb06b34061ffb86f9350049d0453ad408e01ab",
+ "host": {
+  "cpu_model": "Intel(R) Core(TM) i7-8700K CPU @ 3.70GHz",
+  "cpu_flags": [
+   "3dnowprefetch",
+   "abm",
+   "acpi",
+   "adx",
+   "aes",
+   "aperfmperf",
+   "apic",
+   "arat",
+   "arch_capabilities",
+   "arch_perfmon",
+   "art",
+   "avx",
+   "avx2",
+   "bmi1",
+   "bmi2",
+   "bts",
+   "clflush",
+   "clflushopt",
+   "cmov",
+   "constant_tsc",
+   "cpuid",
+   "cpuid_fault",
+   "cx16",
+   "cx8",
+   "de",
+   "ds_cpl",
+   "dtes64",
+   "dtherm",
+   "dts",
+   "ept",
+   "ept_ad",
+   "erms",
+   "est",
+   "f16c",
+   "flexpriority",
+   "flush_l1d",
+   "fma",
+   "fpu",
+   "fsgsbase",
+   "fxsr",
+   "ht",
+   "hwp",
+   "hwp_act_window",
+   "hwp_epp",
+   "hwp_notify",
+   "ibpb",
+   "ibrs",
+   "ida",
+   "intel_pt",
+   "invpcid",
+   "lahf_lm",
+   "lm",
+   "mca",
+   "mce",
+   "md_clear",
+   "mmx",
+   "monitor",
+   "movbe",
+   "mpx",
+   "msr",
+   "mtrr",
+   "nonstop_tsc",
+   "nopl",
+   "nx",
+   "pae",
+   "pat",
+   "pbe",
+   "pcid",
+   "pclmulqdq",
+   "pdcm",
+   "pdpe1gb",
+   "pebs",
+   "pge",
+   "pln",
+   "pni",
+   "popcnt",
+   "pse",
+   "pse36",
+   "pti",
+   "pts",
+   "rdrand",
+   "rdseed",
+   "rdtscp",
+   "rep_good",
+   "sdbg",
+   "sep",
+   "smap",
+   "smep",
+   "smx",
+   "ss",
+   "ssbd",
+   "sse",
+   "sse2",
+   "sse4_1",
+   "sse4_2",
+   "ssse3",
+   "stibp",
+   "syscall",
+   "tm",
+   "tm2",
+   "tpr_shadow",
+   "tsc",
+   "tsc_adjust",
+   "tsc_deadline_timer",
+   "vme",
+   "vmx",
+   "vnmi",
+   "vpid",
+   "x2apic",
+   "xgetbv1",
+   "xsave",
+   "xsavec",
+   "xsaveopt",
+   "xsaves",
+   "xtopology",
+   "xtpr"
+  ],
+  "machine": "x86_64",
+  "logical_cpus": 8,
+  "usable_cpus": [
+   0,
+   2,
+   4,
+   5,
+   6,
+   7,
+   9,
+   10
+  ],
+  "cpu_governor": "performance",
+  "memory_bytes": 67264540672,
+  "os": "Debian GNU/Linux 13 (trixie)",
+  "kernel": "Linux 7.0.14-34-pve",
+  "usable_memory_bytes": 25165824000
+ },
+ "settings": {
+  "threads": 8,
+  "rounds": 3,
+  "warmups": 1,
+  "trials": 5,
+  "memory_limit_bytes": 16750372454,
+  "duckdb_memory_limit": "12779MiB",
+  "contended_cores": 0.5
+ },
+ "datasets": {
+  "hits": {
+   "file": "hits_sorted.parquet",
+   "bytes": 17234774440,
+   "sha256": "a738bee9e1db40952fc1d1ce90311a189016eeb7268e88c230ba3d96db273d66",
+   "rows": 99997497,
+   "columns": 105,
+   "row_groups": 814,
+   "row_group_rows": {
+    "min": 96057,
+    "max": 122880
+   },
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "DuckDB version v2.0.1 (build 8d78114e90)",
+   "sorted_by": [
+    "userid",
+    "eventtime",
+    "watchid"
+   ],
+   "order_checked": true,
+   "order_breaks": 0,
+   "order_unchecked": [],
+   "file_system": "zfs"
+  },
+  "series": {
+   "file": "comparison_series_20000000.parquet",
+   "bytes": 113205192,
+   "sha256": "f20f221279a5877d03ef97db003a565d58ecf53e829e07991693bd7dc87f4512",
+   "rows": 20000000,
+   "columns": 3,
+   "row_groups": 20,
+   "row_group_rows": {
+    "min": 1000000,
+    "max": 1000000
+   },
+   "compression": [
+    "SNAPPY"
+   ],
+   "created_by": "parquet-cpp-arrow version 26.0.1",
+   "sorted_by": [
+    "key",
+    "ts"
+   ],
+   "order_checked": true,
+   "order_breaks": 0,
+   "order_unchecked": [],
+   "file_system": "zfs"
+  }
+ },
+ "references": {
+  "sessions": {
+   "cell": "sessions/duckdb/partitioned",
+   "answer": 26181387
+  },
+  "funnel": {
+   "cell": "funnel/duckdb/partitioned",
+   "answer": 155373
+  },
+  "features": {
+   "cell": "features/duckdb/partitioned",
+   "answer": {
+    "rows": 20000000,
+    "digest": "a7dee09fe1d150faba0156284d1aa22d"
+   }
+  },
+  "top_urls": {
+   "cell": "top_urls/duckdb/group-by",
+   "answer": [
+    [
+     "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+     3288173
+    ],
+    [
+     "http://kinopoisk.ru",
+     1625250
+    ],
+    [
+     "http://bdsm_po_yers=0&with_video",
+     791465
+    ],
+    [
+     "http://video.yandex",
+     582400
+    ],
+    [
+     "http://smeshariki.ru/region",
+     514984
+    ],
+    [
+     "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+     507995
+    ],
+    [
+     "http://liver.ru/place_rukodel=365115eb7bbb90",
+     359893
+    ],
+    [
+     "http://kinopoisk.ru/vladimir.irr.ru",
+     354690
+    ],
+    [
+     "http://video.yandex.ru/search/?jenre=50&s_yers",
+     318979
+    ],
+    [
+     "http://tienskaia-moda",
+     289355
+    ]
+   ]
+  }
+ },
+ "cells": {
+  "sessions/seqframe/kernel": [
+   {
+    "status": "measured",
+    "setup_s": 0.05962488008663058,
+    "trials": [
+     {
+      "wall_s": 0.4216297559905797,
+      "cpu_s": 2.4197472779999996,
+      "peak_rss_bytes": 503742464,
+      "other_cpu_s": 0.03025272200000062,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.47464590810704976,
+      "cpu_s": 2.5150510929999994,
+      "peak_rss_bytes": 503787520,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.4327075759647414,
+      "cpu_s": 2.4778728989999994,
+      "peak_rss_bytes": 503791616,
+      "other_cpu_s": 0.04212710100000061,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.43017926602624357,
+      "cpu_s": 2.4147499629999984,
+      "peak_rss_bytes": 503836672,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.482155981939286,
+      "cpu_s": 2.533601005999998,
+      "peak_rss_bytes": 503836672,
+      "other_cpu_s": 0.12639899400000232,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 485146624,
+    "other_cores": 0.08868834039507958,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.40551358100492507,
+    "trials": [
+     {
+      "wall_s": 0.4941722999792546,
+      "cpu_s": 3.154343239,
+      "peak_rss_bytes": 500609024,
+      "other_cpu_s": 0.00565676100000001,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5006865930045024,
+      "cpu_s": 3.182303191,
+      "peak_rss_bytes": 500654080,
+      "other_cpu_s": 0.037696809000000275,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5100266619119793,
+      "cpu_s": 3.06223067,
+      "peak_rss_bytes": 500699136,
+      "other_cpu_s": 0.027769329999999925,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.4985505089862272,
+      "cpu_s": 3.1185895210000005,
+      "peak_rss_bytes": 500703232,
+      "other_cpu_s": 0.021410478999999594,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.4953978870762512,
+      "cpu_s": 3.159566938000001,
+      "peak_rss_bytes": 500703232,
+      "other_cpu_s": 0.040433061999999076,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 485142528,
+    "other_cores": 0.05321139523857155,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.0595951690338552,
+    "trials": [
+     {
+      "wall_s": 0.5145957559579983,
+      "cpu_s": 3.224691491,
+      "peak_rss_bytes": 502251520,
+      "other_cpu_s": 0.025308508999999813,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.4991940219188109,
+      "cpu_s": 3.0342203109999994,
+      "peak_rss_bytes": 502280192,
+      "other_cpu_s": 0.015779689000000374,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.530630033928901,
+      "cpu_s": 2.8631636169999997,
+      "peak_rss_bytes": 502284288,
+      "other_cpu_s": 0.07683638300000029,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.527038665022701,
+      "cpu_s": 2.897253675,
+      "peak_rss_bytes": 502341632,
+      "other_cpu_s": 0.01274632500000017,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5031194899929687,
+      "cpu_s": 3.1071626969999997,
+      "peak_rss_bytes": 502341632,
+      "other_cpu_s": 0.01283730300000041,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 485146624,
+    "other_cores": 0.055740478963695494,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "sessions/seqframe/general": [
+   {
+    "status": "measured",
+    "setup_s": 0.05930207308847457,
+    "trials": [
+     {
+      "wall_s": 10.616224769037217,
+      "cpu_s": 11.725371025,
+      "peak_rss_bytes": 8304250880,
+      "other_cpu_s": 0.5946289750000009,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.75955621805042,
+      "cpu_s": 11.902621325999998,
+      "peak_rss_bytes": 8345161728,
+      "other_cpu_s": 0.7473786740000019,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.669492983957753,
+      "cpu_s": 11.795394748,
+      "peak_rss_bytes": 8364822528,
+      "other_cpu_s": 1.7646052520000008,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.79789891501423,
+      "cpu_s": 11.885150892999995,
+      "peak_rss_bytes": 8406601728,
+      "other_cpu_s": 1.2148491070000045,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.586724002962,
+      "cpu_s": 11.700380156000008,
+      "peak_rss_bytes": 8390860800,
+      "other_cpu_s": 0.7196198439999915,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 8346955776,
+    "other_cores": 0.09434945873975295,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.058638956979848444,
+    "trials": [
+     {
+      "wall_s": 10.606638313038275,
+      "cpu_s": 11.739890144000002,
+      "peak_rss_bytes": 8308744192,
+      "other_cpu_s": 0.43010985599999785,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.60113306005951,
+      "cpu_s": 11.701476971000002,
+      "peak_rss_bytes": 8357720064,
+      "other_cpu_s": 0.5085230289999991,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.498036139062606,
+      "cpu_s": 11.606477990000002,
+      "peak_rss_bytes": 8406519808,
+      "other_cpu_s": 0.5935220099999974,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.710443452000618,
+      "cpu_s": 11.836018128,
+      "peak_rss_bytes": 8410521600,
+      "other_cpu_s": 0.533981872,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.60778574203141,
+      "cpu_s": 11.744300938999999,
+      "peak_rss_bytes": 8420306944,
+      "other_cpu_s": 0.4456990610000009,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 8364572672,
+    "other_cores": 0.047371644711211705,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.059270026977173984,
+    "trials": [
+     {
+      "wall_s": 10.705959887010977,
+      "cpu_s": 11.864275942999999,
+      "peak_rss_bytes": 8317579264,
+      "other_cpu_s": 0.8057240570000008,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.676614211057313,
+      "cpu_s": 11.804011516,
+      "peak_rss_bytes": 8362782720,
+      "other_cpu_s": 0.40598848400000165,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.703758249990642,
+      "cpu_s": 11.807954830999996,
+      "peak_rss_bytes": 8374800384,
+      "other_cpu_s": 0.6620451690000042,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.678694647969678,
+      "cpu_s": 11.805141427000002,
+      "peak_rss_bytes": 8421093376,
+      "other_cpu_s": 0.5048585729999981,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 10.653408114099875,
+      "cpu_s": 11.781572639000004,
+      "peak_rss_bytes": 8421474304,
+      "other_cpu_s": 0.5084273609999954,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 8373145600,
+    "other_cores": 0.05404582964753675,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "funnel/seqframe/kernel": [
+   {
+    "status": "measured",
+    "setup_s": 0.05951708904467523,
+    "trials": [
+     {
+      "wall_s": 8.433662935975008,
+      "cpu_s": 63.817649139,
+      "peak_rss_bytes": 10801348608,
+      "other_cpu_s": 0.9923508610000056,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.361651131999679,
+      "cpu_s": 61.86463261200001,
+      "peak_rss_bytes": 10833526784,
+      "other_cpu_s": 0.6753673879999909,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.417926071910188,
+      "cpu_s": 62.96859949,
+      "peak_rss_bytes": 10855682048,
+      "other_cpu_s": 0.8514005099999977,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.455244322074577,
+      "cpu_s": 62.283098217,
+      "peak_rss_bytes": 10842841088,
+      "other_cpu_s": 2.5769017829999967,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.470295906998217,
+      "cpu_s": 61.71022777899998,
+      "peak_rss_bytes": 10969387008,
+      "other_cpu_s": 1.3297722210000202,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 17,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 10949554176,
+    "other_cores": 0.1524911899855007,
+    "contended": false,
+    "contended_attempts": [
+     {
+      "status": "measured",
+      "setup_s": 0.05982988502364606,
+      "trials": [
+       {
+        "wall_s": 8.520404487964697,
+        "cpu_s": 63.68102074000001,
+        "peak_rss_bytes": 10798133248,
+        "other_cpu_s": 0.8589792599999981,
+        "read_bytes": 0,
+        "answer": 155373
+       },
+       {
+        "wall_s": 9.329100548988208,
+        "cpu_s": 59.963018455999986,
+        "peak_rss_bytes": 10837241856,
+        "other_cpu_s": 13.136981544000008,
+        "read_bytes": 0,
+        "answer": 155373
+       },
+       {
+        "wall_s": 9.355318409972824,
+        "cpu_s": 59.251148916999995,
+        "peak_rss_bytes": 10881814528,
+        "other_cpu_s": 10.668851083000007,
+        "read_bytes": 0,
+        "answer": 155373
+       },
+       {
+        "wall_s": 8.389310295926407,
+        "cpu_s": 64.44869411899998,
+        "peak_rss_bytes": 10846777344,
+        "other_cpu_s": 0.9113058810000183,
+        "read_bytes": 0,
+        "answer": 155373
+       },
+       {
+        "wall_s": 8.41707373491954,
+        "cpu_s": 63.214013448,
+        "peak_rss_bytes": 10805989376,
+        "other_cpu_s": 1.3859865519999914,
+        "read_bytes": 0,
+        "answer": 155373
+       }
+      ],
+      "engine_threads": 17,
+      "versions": {
+       "seqframe": "0.3.0",
+       "duckdb": "2.0.1",
+       "polars": "2.2.0",
+       "pandas": "3.1.2",
+       "pyarrow": "26.0.1",
+       "numpy": "2.5.5"
+      },
+      "peak_anonymous_bytes": 10862645248,
+      "other_cores": 0.6126190546718701,
+      "contended": true
+     }
+    ]
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.05827567307278514,
+    "trials": [
+     {
+      "wall_s": 8.344896638998762,
+      "cpu_s": 64.541051276,
+      "peak_rss_bytes": 10844274688,
+      "other_cpu_s": 0.5889487239999909,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.329234126023948,
+      "cpu_s": 64.557023961,
+      "peak_rss_bytes": 10823376896,
+      "other_cpu_s": 0.5829760390000018,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.415449756081216,
+      "cpu_s": 64.76294105099998,
+      "peak_rss_bytes": 11073339392,
+      "other_cpu_s": 0.58705894900001,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.378724100068212,
+      "cpu_s": 63.97304255999995,
+      "peak_rss_bytes": 11288125440,
+      "other_cpu_s": 0.7569574400000505,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.460948504973203,
+      "cpu_s": 63.22209092500003,
+      "peak_rss_bytes": 11045830656,
+      "other_cpu_s": 1.0279090749999682,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 17,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 11269480448,
+    "other_cores": 0.0845197556068611,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.06029564491473138,
+    "trials": [
+     {
+      "wall_s": 8.338521106052212,
+      "cpu_s": 63.912056857999985,
+      "peak_rss_bytes": 10921906176,
+      "other_cpu_s": 0.5679431420000185,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.3476796830073,
+      "cpu_s": 63.88851008199998,
+      "peak_rss_bytes": 11244306432,
+      "other_cpu_s": 0.611489918000018,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.447311415104195,
+      "cpu_s": 62.781814935,
+      "peak_rss_bytes": 11003375616,
+      "other_cpu_s": 0.688185064999999,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.314514931058511,
+      "cpu_s": 62.239458463999995,
+      "peak_rss_bytes": 11220414464,
+      "other_cpu_s": 0.6205415360000046,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.341165021061897,
+      "cpu_s": 62.855362746000026,
+      "peak_rss_bytes": 11336978432,
+      "other_cpu_s": 0.5946372539999771,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 17,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 11319570432,
+    "other_cores": 0.07377019645344919,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "features/seqframe/windows": [
+   {
+    "status": "measured",
+    "setup_s": 0.0150714690098539,
+    "trials": [
+     {
+      "wall_s": 1.8058652749750763,
+      "cpu_s": 11.557631567,
+      "peak_rss_bytes": 1906413568,
+      "other_cpu_s": 0.052368432999999825,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.8123867220710963,
+      "cpu_s": 11.569420935,
+      "peak_rss_bytes": 1988698112,
+      "other_cpu_s": 0.060579065000000654,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.8174602360231802,
+      "cpu_s": 11.696865465999998,
+      "peak_rss_bytes": 2019360768,
+      "other_cpu_s": 0.053134534000001565,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.822506485041231,
+      "cpu_s": 11.628060261999991,
+      "peak_rss_bytes": 1995952128,
+      "other_cpu_s": 0.24193973800000812,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.7950488430215046,
+      "cpu_s": 11.606268712000002,
+      "peak_rss_bytes": 1987801088,
+      "other_cpu_s": 0.0837312879999974,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1968652288,
+    "other_cores": 0.05431774270222884,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.014101832988671958,
+    "trials": [
+     {
+      "wall_s": 1.84417731303256,
+      "cpu_s": 11.701568068,
+      "peak_rss_bytes": 1894887424,
+      "other_cpu_s": 0.11843193200000002,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.8169650809140876,
+      "cpu_s": 11.668388150999998,
+      "peak_rss_bytes": 1958912000,
+      "other_cpu_s": 0.041611849000002366,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.7674095180118456,
+      "cpu_s": 11.585622727,
+      "peak_rss_bytes": 1974480896,
+      "other_cpu_s": 0.04437727300000027,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.814222690067254,
+      "cpu_s": 11.621292939999996,
+      "peak_rss_bytes": 2009497600,
+      "other_cpu_s": 0.07870706000000283,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.846682742005214,
+      "cpu_s": 11.855799320000003,
+      "peak_rss_bytes": 2004176896,
+      "other_cpu_s": 0.0942006799999966,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1960636416,
+    "other_cores": 0.04151279660801682,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.014241621014662087,
+    "trials": [
+     {
+      "wall_s": 1.8072084159357473,
+      "cpu_s": 11.587069093000002,
+      "peak_rss_bytes": 1896226816,
+      "other_cpu_s": 0.10293090699999752,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.7981455449480563,
+      "cpu_s": 11.689128921999998,
+      "peak_rss_bytes": 1985875968,
+      "other_cpu_s": 0.010871078000000978,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.8419102940242738,
+      "cpu_s": 11.513249826,
+      "peak_rss_bytes": 2025312256,
+      "other_cpu_s": 0.03675017400000158,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.8044153230730444,
+      "cpu_s": 11.648259479000004,
+      "peak_rss_bytes": 2016387072,
+      "other_cpu_s": 0.1117405209999962,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.7856121229706332,
+      "cpu_s": 11.627771835999994,
+      "peak_rss_bytes": 2009444352,
+      "other_cpu_s": 0.09222816400000688,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1976541184,
+    "other_cores": 0.03922866006003404,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "top_urls/seqframe/lazy": [
+   {
+    "status": "measured",
+    "setup_s": 0.06066276098135859,
+    "trials": [
+     {
+      "wall_s": 22.606464425916784,
+      "cpu_s": 22.568910952,
+      "peak_rss_bytes": 8632786944,
+      "other_cpu_s": 1.7510890480000008,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 21.189485699986108,
+      "cpu_s": 21.159864254999995,
+      "peak_rss_bytes": 9105801216,
+      "other_cpu_s": 1.7101357450000059,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 23.981703641009517,
+      "cpu_s": 23.492509912000003,
+      "peak_rss_bytes": 12227813376,
+      "other_cpu_s": 26.267490087999995,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 28.429964618990198,
+      "cpu_s": 27.105746677,
+      "peak_rss_bytes": 15723286528,
+      "other_cpu_s": 103.184253323,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 32.56997464899905,
+      "cpu_s": 30.930287339000003,
+      "peak_rss_bytes": 16162242560,
+      "other_cpu_s": 215.65971266100001,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 19,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 16105832448,
+    "other_cores": 2.706780524858303,
+    "contended": true,
+    "contended_attempts": [
+     {
+      "status": "measured",
+      "setup_s": 0.05870439705904573,
+      "trials": [
+       {
+        "wall_s": 34.3310019049095,
+        "cpu_s": 30.122580141,
+        "peak_rss_bytes": 5562105856,
+        "other_cpu_s": 238.167419859,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 35.01077204791363,
+        "cpu_s": 31.959093925999994,
+        "peak_rss_bytes": 8719548416,
+        "other_cpu_s": 235.76090607400005,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 33.86238863808103,
+        "cpu_s": 29.929622593999994,
+        "peak_rss_bytes": 9168187392,
+        "other_cpu_s": 228.93037740600002,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 36.71649460401386,
+        "cpu_s": 32.835814013000004,
+        "peak_rss_bytes": 12282818560,
+        "other_cpu_s": 247.31418598699997,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 35.60886906890664,
+        "cpu_s": 31.262047532999986,
+        "peak_rss_bytes": 12721451008,
+        "other_cpu_s": 241.66795246700002,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       }
+      ],
+      "engine_threads": 19,
+      "versions": {
+       "seqframe": "0.3.0",
+       "duckdb": "2.0.1",
+       "polars": "2.2.0",
+       "pandas": "3.1.2",
+       "pyarrow": "26.0.1",
+       "numpy": "2.5.5"
+      },
+      "peak_anonymous_bytes": 12663033856,
+      "other_cores": 6.789973556936726,
+      "contended": true
+     },
+     {
+      "status": "measured",
+      "setup_s": 0.05981569201685488,
+      "trials": [
+       {
+        "wall_s": 22.61376509699039,
+        "cpu_s": 22.575463793999997,
+        "peak_rss_bytes": 8628908032,
+        "other_cpu_s": 1.4845362060000014,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 25.47900701407343,
+        "cpu_s": 25.372031700000008,
+        "peak_rss_bytes": 12158251008,
+        "other_cpu_s": 66.31796829999999,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 28.18736888107378,
+        "cpu_s": 27.909580851,
+        "peak_rss_bytes": 12597035008,
+        "other_cpu_s": 133.680419149,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 27.388616840937175,
+        "cpu_s": 27.211511318000007,
+        "peak_rss_bytes": 12531105792,
+        "other_cpu_s": 107.398488682,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 22.792664314969443,
+        "cpu_s": 22.578452581999997,
+        "peak_rss_bytes": 12531023872,
+        "other_cpu_s": 27.351547418000003,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       }
+      ],
+      "engine_threads": 18,
+      "versions": {
+       "seqframe": "0.3.0",
+       "duckdb": "2.0.1",
+       "polars": "2.2.0",
+       "pandas": "3.1.2",
+       "pyarrow": "26.0.1",
+       "numpy": "2.5.5"
+      },
+      "peak_anonymous_bytes": 12529709056,
+      "other_cores": 2.6587788911734926,
+      "contended": true
+     }
+    ]
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.059490878018550575,
+    "trials": [
+     {
+      "wall_s": 21.234195212018676,
+      "cpu_s": 21.187780200999995,
+      "peak_rss_bytes": 5561118720,
+      "other_cpu_s": 1.2822197990000035,
+      "read_bytes": 122880,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 22.450508632929996,
+      "cpu_s": 22.398406762999997,
+      "peak_rss_bytes": 8717275136,
+      "other_cpu_s": 1.3215932370000019,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 21.177896668901667,
+      "cpu_s": 21.13474222500001,
+      "peak_rss_bytes": 9155780608,
+      "other_cpu_s": 1.4852577749999902,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 22.307155122980475,
+      "cpu_s": 22.268525384,
+      "peak_rss_bytes": 12213248000,
+      "other_cpu_s": 1.4214746160000011,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 21.068602432962507,
+      "cpu_s": 21.044772504999983,
+      "peak_rss_bytes": 12651827200,
+      "other_cpu_s": 1.3052274950000182,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 12575797248,
+    "other_cores": 0.06297003246857391,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.05933766299858689,
+    "trials": [
+     {
+      "wall_s": 22.66351532295812,
+      "cpu_s": 22.609317629,
+      "peak_rss_bytes": 8618094592,
+      "other_cpu_s": 3.2106823710000008,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 22.452143818023615,
+      "cpu_s": 22.420202433999997,
+      "peak_rss_bytes": 12147752960,
+      "other_cpu_s": 1.6797975660000048,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 21.204185915063135,
+      "cpu_s": 21.167030687999997,
+      "peak_rss_bytes": 12589096960,
+      "other_cpu_s": 1.5129693120000027,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 22.506566850002855,
+      "cpu_s": 22.47222072000001,
+      "peak_rss_bytes": 15646121984,
+      "other_cpu_s": 1.7077792799999898,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 21.159059152007103,
+      "cpu_s": 21.120409453000008,
+      "peak_rss_bytes": 16084967424,
+      "other_cpu_s": 1.2395905469999917,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 16031801344,
+    "other_cores": 0.08501867552182638,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "top_urls/seqframe/collected": [
+   {
+    "status": "measured",
+    "setup_s": 0.0613231350434944,
+    "trials": [
+     {
+      "wall_s": 7.876560565084219,
+      "cpu_s": 55.348244476000005,
+      "peak_rss_bytes": 9218523136,
+      "other_cpu_s": 0.7517555239999965,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.853798302006908,
+      "cpu_s": 55.47401632799999,
+      "peak_rss_bytes": 9186037760,
+      "other_cpu_s": 0.7159836720000072,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.796023609000258,
+      "cpu_s": 54.996275224000016,
+      "peak_rss_bytes": 9301401600,
+      "other_cpu_s": 0.4937247759999863,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.847346610040404,
+      "cpu_s": 55.862869509999996,
+      "peak_rss_bytes": 9361002496,
+      "other_cpu_s": 0.41713049000000524,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.808050613035448,
+      "cpu_s": 55.890738423000016,
+      "peak_rss_bytes": 9386221568,
+      "other_cpu_s": 0.4992615769999844,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 9297027072,
+    "other_cores": 0.07344883415444105,
+    "contended": false,
+    "contended_attempts": [
+     {
+      "status": "measured",
+      "setup_s": 0.059928850969299674,
+      "trials": [
+       {
+        "wall_s": 9.51598030992318,
+        "cpu_s": 47.77086952399999,
+        "peak_rss_bytes": 9434619904,
+        "other_cpu_s": 25.579130476000003,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 8.102952386019751,
+        "cpu_s": 49.75869831300001,
+        "peak_rss_bytes": 8789696512,
+        "other_cpu_s": 10.45130168699999,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 8.085919550037943,
+        "cpu_s": 55.27625045399998,
+        "peak_rss_bytes": 9396817920,
+        "other_cpu_s": 3.753749546000023,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 7.8745338779408485,
+        "cpu_s": 55.53440813800003,
+        "peak_rss_bytes": 9437884416,
+        "other_cpu_s": 0.8155918619999696,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       },
+       {
+        "wall_s": 9.746288039023057,
+        "cpu_s": 48.567859268999996,
+        "peak_rss_bytes": 9286410240,
+        "other_cpu_s": 26.432140731000004,
+        "read_bytes": 0,
+        "answer": [
+         [
+          "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+          3288173
+         ],
+         [
+          "http://kinopoisk.ru",
+          1625250
+         ],
+         [
+          "http://bdsm_po_yers=0&with_video",
+          791465
+         ],
+         [
+          "http://video.yandex",
+          582400
+         ],
+         [
+          "http://smeshariki.ru/region",
+          514984
+         ],
+         [
+          "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+          507995
+         ],
+         [
+          "http://liver.ru/place_rukodel=365115eb7bbb90",
+          359893
+         ],
+         [
+          "http://kinopoisk.ru/vladimir.irr.ru",
+          354690
+         ],
+         [
+          "http://video.yandex.ru/search/?jenre=50&s_yers",
+          318979
+         ],
+         [
+          "http://tienskaia-moda",
+          289355
+         ]
+        ]
+       }
+      ],
+      "engine_threads": 25,
+      "versions": {
+       "seqframe": "0.3.0",
+       "duckdb": "2.0.1",
+       "polars": "2.2.0",
+       "pandas": "3.1.2",
+       "pyarrow": "26.0.1",
+       "numpy": "2.5.5"
+      },
+      "peak_anonymous_bytes": 9392779264,
+      "other_cores": 1.5471637913791654,
+      "contended": true
+     }
+    ]
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.058114794082939625,
+    "trials": [
+     {
+      "wall_s": 7.757828384055756,
+      "cpu_s": 54.905021751,
+      "peak_rss_bytes": 9051041792,
+      "other_cpu_s": 0.4349782490000038,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.943600454949774,
+      "cpu_s": 54.781006520999995,
+      "peak_rss_bytes": 8864669696,
+      "other_cpu_s": 2.418993479000008,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.786820293054916,
+      "cpu_s": 55.289424560999976,
+      "peak_rss_bytes": 9416851456,
+      "other_cpu_s": 0.5105754390000214,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.778390691964887,
+      "cpu_s": 54.735493977999965,
+      "peak_rss_bytes": 9314803712,
+      "other_cpu_s": 0.41450602200003317,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.818184623029083,
+      "cpu_s": 55.584630386000015,
+      "peak_rss_bytes": 9163206656,
+      "other_cpu_s": 0.7353696139999855,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 9359937536,
+    "other_cores": 0.11550321299550512,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.058165131020359695,
+    "trials": [
+     {
+      "wall_s": 7.764361237059347,
+      "cpu_s": 55.876603612,
+      "peak_rss_bytes": 9561165824,
+      "other_cpu_s": 0.3933963880000064,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.954611130990088,
+      "cpu_s": 56.343604834000004,
+      "peak_rss_bytes": 10298552320,
+      "other_cpu_s": 0.7363951659999941,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.844583218917251,
+      "cpu_s": 55.289042639,
+      "peak_rss_bytes": 10565591040,
+      "other_cpu_s": 0.43095736099999726,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.878826500964351,
+      "cpu_s": 55.77104092000002,
+      "peak_rss_bytes": 10404700160,
+      "other_cpu_s": 0.6489590799999831,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 7.798681596061215,
+      "cpu_s": 56.160762834000025,
+      "peak_rss_bytes": 9949855744,
+      "other_cpu_s": 0.3792371659999745,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 10485633024,
+    "other_cores": 0.06597540733983909,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "sessions/duckdb/partitioned": [
+   {
+    "status": "measured",
+    "setup_s": 0.21198604605160654,
+    "trials": [
+     {
+      "wall_s": 3.404315534979105,
+      "cpu_s": 22.149328827,
+      "peak_rss_bytes": 2258964480,
+      "other_cpu_s": 0.2206711729999995,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.374138985062018,
+      "cpu_s": 22.128016381000002,
+      "peak_rss_bytes": 2238169088,
+      "other_cpu_s": 0.1219836189999981,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4276060240808874,
+      "cpu_s": 22.560606891000006,
+      "peak_rss_bytes": 2260856832,
+      "other_cpu_s": 0.18939310899999384,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4991574810119346,
+      "cpu_s": 22.795883966000005,
+      "peak_rss_bytes": 2285522944,
+      "other_cpu_s": 0.16411603399999564,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.44236294797156,
+      "cpu_s": 22.621580538999993,
+      "peak_rss_bytes": 2261925888,
+      "other_cpu_s": 0.17841946100000783,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2239926272,
+    "other_cores": 0.051003310459457996,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.2086757980287075,
+    "trials": [
+     {
+      "wall_s": 3.4236426529241726,
+      "cpu_s": 22.489570731999997,
+      "peak_rss_bytes": 2235019264,
+      "other_cpu_s": 0.27042926800000444,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4336155960336328,
+      "cpu_s": 22.639823206999992,
+      "peak_rss_bytes": 2206191616,
+      "other_cpu_s": 0.16017679300000864,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.444294178043492,
+      "cpu_s": 22.55768671700001,
+      "peak_rss_bytes": 2214318080,
+      "other_cpu_s": 0.21231328299998964,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4374295820016414,
+      "cpu_s": 22.430411875000004,
+      "peak_rss_bytes": 2215403520,
+      "other_cpu_s": 0.1295881249999944,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4445565450005233,
+      "cpu_s": 22.62807498299999,
+      "peak_rss_bytes": 2277437440,
+      "other_cpu_s": 0.17192501700001017,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2247004160,
+    "other_cores": 0.05496146693138307,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20442975591868162,
+    "trials": [
+     {
+      "wall_s": 3.4461784859886393,
+      "cpu_s": 22.63233881,
+      "peak_rss_bytes": 2259456000,
+      "other_cpu_s": 0.26766118999999833,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4285743810469285,
+      "cpu_s": 22.437346188000006,
+      "peak_rss_bytes": 2344947712,
+      "other_cpu_s": 0.18265381199999453,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4410075249616057,
+      "cpu_s": 22.602495153999996,
+      "peak_rss_bytes": 2245664768,
+      "other_cpu_s": 0.16750484600000348,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4414707560790703,
+      "cpu_s": 22.54166673600001,
+      "peak_rss_bytes": 2234937344,
+      "other_cpu_s": 0.15833326399998882,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 3.4302452619886026,
+      "cpu_s": 22.47458627200001,
+      "peak_rss_bytes": 2377265152,
+      "other_cpu_s": 0.14541372799999053,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2344402944,
+    "other_cores": 0.05361850791895858,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "sessions/duckdb/file-order": [
+   {
+    "status": "measured",
+    "setup_s": 0.20685478602536023,
+    "trials": [
+     {
+      "wall_s": 1.719947635079734,
+      "cpu_s": 2.833117242,
+      "peak_rss_bytes": 269774848,
+      "other_cpu_s": 0.08688275799999978,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.6936145119834691,
+      "cpu_s": 2.8092558630000006,
+      "peak_rss_bytes": 283770880,
+      "other_cpu_s": 0.07074413699999926,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.7159079519333318,
+      "cpu_s": 2.837078250000001,
+      "peak_rss_bytes": 324063232,
+      "other_cpu_s": 0.11292174999999904,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.6845620849635452,
+      "cpu_s": 2.7969800990000007,
+      "peak_rss_bytes": 323358720,
+      "other_cpu_s": 0.07301990099999944,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.7134818909689784,
+      "cpu_s": 2.8102078660000007,
+      "peak_rss_bytes": 317243392,
+      "other_cpu_s": 0.06979213399999917,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 289247232,
+    "other_cores": 0.048473761094722734,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20529623399488628,
+    "trials": [
+     {
+      "wall_s": 1.687920414027758,
+      "cpu_s": 2.824915039,
+      "peak_rss_bytes": 281632768,
+      "other_cpu_s": 0.06508496100000016,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.6906480169855058,
+      "cpu_s": 2.8356056580000004,
+      "peak_rss_bytes": 309411840,
+      "other_cpu_s": 0.1943943419999994,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.6997332940809429,
+      "cpu_s": 2.84598978,
+      "peak_rss_bytes": 309657600,
+      "other_cpu_s": 0.08401022000000014,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.7225949179846793,
+      "cpu_s": 2.8679311,
+      "peak_rss_bytes": 308121600,
+      "other_cpu_s": 0.10206890000000035,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.7135808620369062,
+      "cpu_s": 2.864042427000001,
+      "peak_rss_bytes": 309723136,
+      "other_cpu_s": 0.09595757299999885,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 279674880,
+    "other_cores": 0.06359943938716585,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20700452104210854,
+    "trials": [
+     {
+      "wall_s": 1.7377685150131583,
+      "cpu_s": 2.895852668,
+      "peak_rss_bytes": 281862144,
+      "other_cpu_s": 0.11414733199999993,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.721448722993955,
+      "cpu_s": 2.869216830000001,
+      "peak_rss_bytes": 318095360,
+      "other_cpu_s": 0.11078316999999904,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.7251361779635772,
+      "cpu_s": 2.8772646369999997,
+      "peak_rss_bytes": 318697472,
+      "other_cpu_s": 0.04273536300000025,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.7154198010684922,
+      "cpu_s": 2.8661241299999993,
+      "peak_rss_bytes": 302948352,
+      "other_cpu_s": 0.2838758700000006,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.6862476819660515,
+      "cpu_s": 2.833464418,
+      "peak_rss_bytes": 307163136,
+      "other_cpu_s": 0.036535581999999955,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 288407552,
+    "other_cores": 0.06849241620971755,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "funnel/duckdb/partitioned": [
+   {
+    "status": "measured",
+    "setup_s": 0.20963290694635361,
+    "trials": [
+     {
+      "wall_s": 7.706162974005565,
+      "cpu_s": 55.130238135,
+      "peak_rss_bytes": 3644506112,
+      "other_cpu_s": 0.42976186500000324,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.773107466986403,
+      "cpu_s": 55.63358650400001,
+      "peak_rss_bytes": 3766075392,
+      "other_cpu_s": 0.39641349599999387,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.740144436946139,
+      "cpu_s": 55.470343912000004,
+      "peak_rss_bytes": 3764924416,
+      "other_cpu_s": 0.4596560879999956,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.732467328081839,
+      "cpu_s": 54.88286139500002,
+      "peak_rss_bytes": 3682074624,
+      "other_cpu_s": 0.4271386049999819,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.896690158988349,
+      "cpu_s": 56.33076077100003,
+      "peak_rss_bytes": 3710214144,
+      "other_cpu_s": 0.4792392289999725,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 3727892480,
+    "other_cores": 0.05642959701073893,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.7488727390300483,
+    "trials": [
+     {
+      "wall_s": 7.803322267951444,
+      "cpu_s": 54.025404301,
+      "peak_rss_bytes": 3608064000,
+      "other_cpu_s": 0.41459569899999593,
+      "read_bytes": 126263296,
+      "answer": 155373
+     },
+     {
+      "wall_s": 10.271545973955654,
+      "cpu_s": 52.947301846,
+      "peak_rss_bytes": 3699957760,
+      "other_cpu_s": 0.802698153999998,
+      "read_bytes": 310464512,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.718841484980658,
+      "cpu_s": 54.71882809300001,
+      "peak_rss_bytes": 3701604352,
+      "other_cpu_s": 0.5111719069999836,
+      "read_bytes": 2433024,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.983114984002896,
+      "cpu_s": 53.22169859699997,
+      "peak_rss_bytes": 3696529408,
+      "other_cpu_s": 0.4383014030000254,
+      "read_bytes": 227979264,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.79000033007469,
+      "cpu_s": 55.21195540299999,
+      "peak_rss_bytes": 3679633408,
+      "other_cpu_s": 0.38804459700001104,
+      "read_bytes": 34054144,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 3670360064,
+    "other_cores": 0.060018847013873396,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.21348646702244878,
+    "trials": [
+     {
+      "wall_s": 7.752160981995985,
+      "cpu_s": 55.370554301000006,
+      "peak_rss_bytes": 3608211456,
+      "other_cpu_s": 0.3994456989999975,
+      "read_bytes": 40960000,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.732432101038285,
+      "cpu_s": 55.388374341,
+      "peak_rss_bytes": 3668422656,
+      "other_cpu_s": 0.3216256589999986,
+      "read_bytes": 41648128,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.771117992000654,
+      "cpu_s": 56.060149499999994,
+      "peak_rss_bytes": 3655925760,
+      "other_cpu_s": 0.509850500000006,
+      "read_bytes": 12255232,
+      "answer": 155373
+     },
+     {
+      "wall_s": 10.313916802057065,
+      "cpu_s": 55.83143924799998,
+      "peak_rss_bytes": 3561693184,
+      "other_cpu_s": 0.7385607520000192,
+      "read_bytes": 559001600,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.792335406062193,
+      "cpu_s": 55.645157552,
+      "peak_rss_bytes": 3664228352,
+      "other_cpu_s": 0.46484244799999885,
+      "read_bytes": 10371072,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 3633770496,
+    "other_cores": 0.058854195129356135,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "funnel/duckdb/file-order": [
+   {
+    "status": "measured",
+    "setup_s": 0.20332739793229848,
+    "trials": [
+     {
+      "wall_s": 9.219822315964848,
+      "cpu_s": 11.715814180999999,
+      "peak_rss_bytes": 1137987584,
+      "other_cpu_s": 0.4341858190000014,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.227765568997711,
+      "cpu_s": 11.711412549000002,
+      "peak_rss_bytes": 1158483968,
+      "other_cpu_s": 0.4985874509999988,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.011518704006448,
+      "cpu_s": 11.454287246,
+      "peak_rss_bytes": 1175793664,
+      "other_cpu_s": 0.45571275400000033,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.333133675041609,
+      "cpu_s": 11.855616912999999,
+      "peak_rss_bytes": 1489137664,
+      "other_cpu_s": 0.6543830870000011,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.200687561999075,
+      "cpu_s": 11.646432608999994,
+      "peak_rss_bytes": 1797558272,
+      "other_cpu_s": 0.5735673910000063,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1763696640,
+    "other_cores": 0.05688780048745611,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20408484002109617,
+    "trials": [
+     {
+      "wall_s": 9.1994387289742,
+      "cpu_s": 11.651688412,
+      "peak_rss_bytes": 1161043968,
+      "other_cpu_s": 0.49831158799999997,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.25758776604198,
+      "cpu_s": 11.739933145999998,
+      "peak_rss_bytes": 1488990208,
+      "other_cpu_s": 0.47006685400000237,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.009051059023477,
+      "cpu_s": 11.429048446000003,
+      "peak_rss_bytes": 1824894976,
+      "other_cpu_s": 0.47095155399999733,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.167895906954072,
+      "cpu_s": 11.695581484999998,
+      "peak_rss_bytes": 2117767168,
+      "other_cpu_s": 0.5044185150000011,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.106308930087835,
+      "cpu_s": 11.590958660999995,
+      "peak_rss_bytes": 2114609152,
+      "other_cpu_s": 0.4390413390000045,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2084388864,
+    "other_cores": 0.05209390334819187,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20708646799903363,
+    "trials": [
+     {
+      "wall_s": 9.050426690024324,
+      "cpu_s": 11.49573032,
+      "peak_rss_bytes": 1216589824,
+      "other_cpu_s": 0.4242696800000001,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.153396236943081,
+      "cpu_s": 11.608184080000004,
+      "peak_rss_bytes": 1254723584,
+      "other_cpu_s": 0.4718159199999956,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.128518924000673,
+      "cpu_s": 11.556914250999995,
+      "peak_rss_bytes": 1522610176,
+      "other_cpu_s": 0.6630857490000057,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.115318286931142,
+      "cpu_s": 11.552028187999994,
+      "peak_rss_bytes": 1199910912,
+      "other_cpu_s": 0.4979718120000065,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 9.059783887001686,
+      "cpu_s": 11.514327312999995,
+      "peak_rss_bytes": 1124626432,
+      "other_cpu_s": 0.4556726870000052,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 40,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1492955136,
+    "other_cores": 0.05521768804736743,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "features/duckdb/partitioned": [
+   {
+    "status": "measured",
+    "setup_s": 0.05668437294661999,
+    "trials": [
+     {
+      "wall_s": 0.9636902280617505,
+      "cpu_s": 6.5230160989999995,
+      "peak_rss_bytes": 1165697024,
+      "other_cpu_s": 0.0669839010000004,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9561695019947365,
+      "cpu_s": 6.449451680999999,
+      "peak_rss_bytes": 1406648320,
+      "other_cpu_s": 0.050548319000000674,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9520650280173868,
+      "cpu_s": 6.352399716000001,
+      "peak_rss_bytes": 1457885184,
+      "other_cpu_s": 0.03760028399999893,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9434770110528916,
+      "cpu_s": 6.337502556999997,
+      "peak_rss_bytes": 1484328960,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9552286930847913,
+      "cpu_s": 6.310861045000003,
+      "peak_rss_bytes": 1428217856,
+      "other_cpu_s": 0.02913895499999697,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     }
+    ],
+    "engine_threads": 48,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1423106048,
+    "other_cores": 0.03862622780356223,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.05619606701657176,
+    "trials": [
+     {
+      "wall_s": 0.9507848919602111,
+      "cpu_s": 6.520470627000001,
+      "peak_rss_bytes": 1174441984,
+      "other_cpu_s": 0.009529372999999453,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9886355280177668,
+      "cpu_s": 6.4888365960000005,
+      "peak_rss_bytes": 1380564992,
+      "other_cpu_s": 0.20116340399999988,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.956109295017086,
+      "cpu_s": 6.448105244000001,
+      "peak_rss_bytes": 1418014720,
+      "other_cpu_s": 0.0318947559999998,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9686323209898546,
+      "cpu_s": 6.4771172179999965,
+      "peak_rss_bytes": 1446621184,
+      "other_cpu_s": 0.032882782000003274,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9791116589913145,
+      "cpu_s": 6.421970072000001,
+      "peak_rss_bytes": 1392513024,
+      "other_cpu_s": 0.018029927999999806,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     }
+    ],
+    "engine_threads": 48,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1385340928,
+    "other_cores": 0.0605995575481188,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.05555521103087813,
+    "trials": [
+     {
+      "wall_s": 0.9604162840405479,
+      "cpu_s": 6.503977030999999,
+      "peak_rss_bytes": 1197342720,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9583706120029092,
+      "cpu_s": 6.408677679,
+      "peak_rss_bytes": 1346416640,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9594401210779324,
+      "cpu_s": 6.47064035,
+      "peak_rss_bytes": 1320267776,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9701823849463835,
+      "cpu_s": 6.506361730000002,
+      "peak_rss_bytes": 1352466432,
+      "other_cpu_s": 0.07363826999999823,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     },
+     {
+      "wall_s": 0.9783953849691898,
+      "cpu_s": 6.567437838999993,
+      "peak_rss_bytes": 1336135680,
+      "other_cpu_s": 0.022562161000006853,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": false
+     }
+    ],
+    "engine_threads": 48,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1295998976,
+    "other_cores": 0.019930458190139437,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "top_urls/duckdb/group-by": [
+   {
+    "status": "measured",
+    "setup_s": 0.21103780798148364,
+    "trials": [
+     {
+      "wall_s": 6.773149332031608,
+      "cpu_s": 47.756767674,
+      "peak_rss_bytes": 9219010560,
+      "other_cpu_s": 0.5632323259999978,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.808590120985173,
+      "cpu_s": 47.637213630000005,
+      "peak_rss_bytes": 9257713664,
+      "other_cpu_s": 0.4927863699999975,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.84095108602196,
+      "cpu_s": 47.46568497700002,
+      "peak_rss_bytes": 9171202048,
+      "other_cpu_s": 0.6143150229999748,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.796052791993134,
+      "cpu_s": 48.58245549,
+      "peak_rss_bytes": 9239707648,
+      "other_cpu_s": 0.5175445100000005,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.799247371964157,
+      "cpu_s": 47.82562743599999,
+      "peak_rss_bytes": 9271922688,
+      "other_cpu_s": 0.4743725640000065,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 48,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 9203994624,
+    "other_cores": 0.07826008350238944,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20944978401530534,
+    "trials": [
+     {
+      "wall_s": 6.8107297860551625,
+      "cpu_s": 48.175133582,
+      "peak_rss_bytes": 9183539200,
+      "other_cpu_s": 0.8648664179999983,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.763750212965533,
+      "cpu_s": 47.47784772999999,
+      "peak_rss_bytes": 9201299456,
+      "other_cpu_s": 0.5121522700000085,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.737011700985022,
+      "cpu_s": 48.024742532000005,
+      "peak_rss_bytes": 9223393280,
+      "other_cpu_s": 0.46525746799999723,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.8042018440319225,
+      "cpu_s": 47.630307407000004,
+      "peak_rss_bytes": 9162272768,
+      "other_cpu_s": 0.4996925929999989,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.728387580951676,
+      "cpu_s": 47.41779080200001,
+      "peak_rss_bytes": 9089011712,
+      "other_cpu_s": 0.34220919799998484,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 48,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 9164845056,
+    "other_cores": 0.07931011443587642,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.20626879902556539,
+    "trials": [
+     {
+      "wall_s": 6.76137075596489,
+      "cpu_s": 48.287768944,
+      "peak_rss_bytes": 9123876864,
+      "other_cpu_s": 0.4222310560000011,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.813055690960027,
+      "cpu_s": 48.58172599400001,
+      "peak_rss_bytes": 9157152768,
+      "other_cpu_s": 0.44827400599999123,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.778700508992188,
+      "cpu_s": 47.47205016699999,
+      "peak_rss_bytes": 9229099008,
+      "other_cpu_s": 0.4679498330000058,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.706866385997273,
+      "cpu_s": 46.66012240799998,
+      "peak_rss_bytes": 9195864064,
+      "other_cpu_s": 0.40987759200002216,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     },
+     {
+      "wall_s": 6.826330492971465,
+      "cpu_s": 48.483239314,
+      "peak_rss_bytes": 9180545024,
+      "other_cpu_s": 0.4367606859999995,
+      "read_bytes": 0,
+      "answer": [
+       [
+        "http://liver.ru/belgorod/page/1006.j\u043a\u0438/\u0434\u043e\u043f_\u043f\u0440\u0438\u0431\u043e\u0440\u044b",
+        3288173
+       ],
+       [
+        "http://kinopoisk.ru",
+        1625250
+       ],
+       [
+        "http://bdsm_po_yers=0&with_video",
+        791465
+       ],
+       [
+        "http://video.yandex",
+        582400
+       ],
+       [
+        "http://smeshariki.ru/region",
+        514984
+       ],
+       [
+        "http://auto_fiat_dlya-bluzki%2F8536.30.18&he=900&with",
+        507995
+       ],
+       [
+        "http://liver.ru/place_rukodel=365115eb7bbb90",
+        359893
+       ],
+       [
+        "http://kinopoisk.ru/vladimir.irr.ru",
+        354690
+       ],
+       [
+        "http://video.yandex.ru/search/?jenre=50&s_yers",
+        318979
+       ],
+       [
+        "http://tienskaia-moda",
+        289355
+       ]
+      ]
+     }
+    ],
+    "engine_threads": 48,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 9173098496,
+    "other_cores": 0.06448303993218865,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "sessions/polars/in-memory": [
+   {
+    "status": "measured",
+    "setup_s": 0.0968588690739125,
+    "trials": [
+     {
+      "wall_s": 1.4245627269847319,
+      "cpu_s": 4.023107321,
+      "peak_rss_bytes": 3561144320,
+      "other_cpu_s": 0.056892678999999724,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4527828400023282,
+      "cpu_s": 4.260435618999999,
+      "peak_rss_bytes": 3625521152,
+      "other_cpu_s": 0.08956438100000064,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4395699329907075,
+      "cpu_s": 4.202658812000001,
+      "peak_rss_bytes": 3591774208,
+      "other_cpu_s": 0.08734118799999901,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.446362343034707,
+      "cpu_s": 4.330490442000002,
+      "peak_rss_bytes": 3494871040,
+      "other_cpu_s": 0.029509557999998215,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4422685250174254,
+      "cpu_s": 4.335166483999998,
+      "peak_rss_bytes": 3490099200,
+      "other_cpu_s": 0.09483351600000134,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 145,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 3602636800,
+    "other_cores": 0.049703562187737325,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 1.4260013960301876,
+    "trials": [
+     {
+      "wall_s": 1.5086036790162325,
+      "cpu_s": 4.230480523000001,
+      "peak_rss_bytes": 3439661056,
+      "other_cpu_s": 0.38951947699999945,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4484197089914232,
+      "cpu_s": 4.334445782000001,
+      "peak_rss_bytes": 3530121216,
+      "other_cpu_s": 0.06555421799999905,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.1923694150755182,
+      "cpu_s": 4.029166869999999,
+      "peak_rss_bytes": 3651801088,
+      "other_cpu_s": 0.1108331300000005,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4392962689744309,
+      "cpu_s": 4.367375138,
+      "peak_rss_bytes": 3642236928,
+      "other_cpu_s": 0.04262486200000026,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4542099150130525,
+      "cpu_s": 4.3725735619999995,
+      "peak_rss_bytes": 3538616320,
+      "other_cpu_s": 0.057426438000000246,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 126,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 3630927872,
+    "other_cores": 0.09455738698262808,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.0890272610122338,
+    "trials": [
+     {
+      "wall_s": 1.454704078962095,
+      "cpu_s": 4.273129805,
+      "peak_rss_bytes": 3442569216,
+      "other_cpu_s": 0.05687019500000012,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4580510440282524,
+      "cpu_s": 4.364957241999999,
+      "peak_rss_bytes": 3537244160,
+      "other_cpu_s": 0.06504275800000059,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4342997270869091,
+      "cpu_s": 4.319206482,
+      "peak_rss_bytes": 3601747968,
+      "other_cpu_s": 0.020793517999999622,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4618088359711692,
+      "cpu_s": 4.3560373540000015,
+      "peak_rss_bytes": 3599310848,
+      "other_cpu_s": 0.0939626459999987,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.4442063430324197,
+      "cpu_s": 4.325153745999998,
+      "peak_rss_bytes": 3633352704,
+      "other_cpu_s": 0.004846254000002048,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 213,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 3611459584,
+    "other_cores": 0.03329836469683272,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "sessions/polars/streaming": [
+   {
+    "status": "measured",
+    "setup_s": 0.09807824296876788,
+    "trials": [
+     {
+      "wall_s": 0.4954756429651752,
+      "cpu_s": 3.7230197370000004,
+      "peak_rss_bytes": 757645312,
+      "other_cpu_s": 0.0669802629999996,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5179309810046107,
+      "cpu_s": 3.9229699690000004,
+      "peak_rss_bytes": 704581632,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5201055180514231,
+      "cpu_s": 3.894593138000001,
+      "peak_rss_bytes": 725454848,
+      "other_cpu_s": 0.015406861999998966,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5212050590198487,
+      "cpu_s": 3.9512021230000016,
+      "peak_rss_bytes": 793006080,
+      "other_cpu_s": 0.018797876999998575,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5197930779540911,
+      "cpu_s": 3.936088819000002,
+      "peak_rss_bytes": 769708032,
+      "other_cpu_s": 0.01391118099999833,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 328,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 765784064,
+    "other_cores": 0.04470604912283294,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.0876152419950813,
+    "trials": [
+     {
+      "wall_s": 0.5267117200419307,
+      "cpu_s": 4.010603288,
+      "peak_rss_bytes": 701943808,
+      "other_cpu_s": 0.029396711999999603,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5355626330710948,
+      "cpu_s": 4.046993313,
+      "peak_rss_bytes": 686780416,
+      "other_cpu_s": 0.023006687000000525,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5200066899415106,
+      "cpu_s": 4.001029655,
+      "peak_rss_bytes": 758915072,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5323233800008893,
+      "cpu_s": 4.014665612999998,
+      "peak_rss_bytes": 755716096,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5273659729864448,
+      "cpu_s": 3.9957718040000003,
+      "peak_rss_bytes": 748089344,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 165,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 734543872,
+    "other_cores": 0.0198349682791713,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.08920859603676945,
+    "trials": [
+     {
+      "wall_s": 0.5270940780173987,
+      "cpu_s": 4.035136532,
+      "peak_rss_bytes": 707477504,
+      "other_cpu_s": 0.04486346799999996,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5285815030802041,
+      "cpu_s": 3.9586028090000003,
+      "peak_rss_bytes": 681611264,
+      "other_cpu_s": 0.011397190999999918,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5280357400188223,
+      "cpu_s": 4.048376308,
+      "peak_rss_bytes": 799035392,
+      "other_cpu_s": 0.0016236919999998989,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5250658610602841,
+      "cpu_s": 4.027920987000002,
+      "peak_rss_bytes": 798605312,
+      "other_cpu_s": 0.002079012999998575,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.5278254919685423,
+      "cpu_s": 4.015806640000001,
+      "peak_rss_bytes": 763211776,
+      "other_cpu_s": 0.07419335999999888,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 112,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 777560064,
+    "other_cores": 0.050882419757648505,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "funnel/polars/in-memory": [
+   {
+    "status": "measured",
+    "setup_s": 0.08719613391440362,
+    "trials": [
+     {
+      "wall_s": 4.956556073972024,
+      "cpu_s": 19.38440373,
+      "peak_rss_bytes": 13040672768,
+      "other_cpu_s": 0.26559626999999963,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.9881001230096444,
+      "cpu_s": 19.743927441000004,
+      "peak_rss_bytes": 13150736384,
+      "other_cpu_s": 0.226072558999995,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.92627666296903,
+      "cpu_s": 19.449928947999993,
+      "peak_rss_bytes": 12989071360,
+      "other_cpu_s": 0.30007105200000694,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.903904946986586,
+      "cpu_s": 19.463423317999997,
+      "peak_rss_bytes": 12901511168,
+      "other_cpu_s": 0.25657668200000217,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.946452005999163,
+      "cpu_s": 19.676280543000004,
+      "peak_rss_bytes": 12895293440,
+      "other_cpu_s": 0.17371945699999713,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 116,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 13118705664,
+    "other_cores": 0.04943253484130587,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.09369965398218483,
+    "trials": [
+     {
+      "wall_s": 4.886740766000003,
+      "cpu_s": 19.288644512,
+      "peak_rss_bytes": 12947271680,
+      "other_cpu_s": 0.20135548799999725,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.9421183340018615,
+      "cpu_s": 19.432829914000003,
+      "peak_rss_bytes": 12898553856,
+      "other_cpu_s": 0.20717008599999787,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.872286605997942,
+      "cpu_s": 19.292614906000004,
+      "peak_rss_bytes": 13161000960,
+      "other_cpu_s": 0.17738509399999458,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.926962421974167,
+      "cpu_s": 19.406356156,
+      "peak_rss_bytes": 12947046400,
+      "other_cpu_s": 0.19364384400000034,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.891572935972363,
+      "cpu_s": 19.364497926,
+      "peak_rss_bytes": 13048147968,
+      "other_cpu_s": 0.14550207400000303,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 138,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 13135077376,
+    "other_cores": 0.03772710516044164,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.08786626695655286,
+    "trials": [
+     {
+      "wall_s": 4.891999271931127,
+      "cpu_s": 19.481103687,
+      "peak_rss_bytes": 13042040832,
+      "other_cpu_s": 0.15889631299999962,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.915393141913228,
+      "cpu_s": 19.538585508000004,
+      "peak_rss_bytes": 12863320064,
+      "other_cpu_s": 0.13141449199999755,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.92519588500727,
+      "cpu_s": 19.655156864,
+      "peak_rss_bytes": 13038219264,
+      "other_cpu_s": 0.16484313600000178,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.928382317069918,
+      "cpu_s": 19.411291300000002,
+      "peak_rss_bytes": 13036888064,
+      "other_cpu_s": 0.20870869999999897,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 4.875097354059108,
+      "cpu_s": 19.31815870999999,
+      "peak_rss_bytes": 13145399296,
+      "other_cpu_s": 0.1618412900000088,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 107,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 13124583424,
+    "other_cores": 0.03365265909803632,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "funnel/polars/streaming": [
+   {
+    "status": "measured",
+    "setup_s": 0.09338887897320092,
+    "trials": [
+     {
+      "wall_s": 3.060019495896995,
+      "cpu_s": 23.392665625999996,
+      "peak_rss_bytes": 6818344960,
+      "other_cpu_s": 0.1273343740000037,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0458815280580893,
+      "cpu_s": 23.337114544000002,
+      "peak_rss_bytes": 6401052672,
+      "other_cpu_s": 0.12288545599999878,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0713111070217565,
+      "cpu_s": 23.461189213999987,
+      "peak_rss_bytes": 6529048576,
+      "other_cpu_s": 0.10881078600001359,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0498014909680933,
+      "cpu_s": 23.197887602999998,
+      "peak_rss_bytes": 6837415936,
+      "other_cpu_s": 0.15211239700000334,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0271273099351674,
+      "cpu_s": 23.419721988000006,
+      "peak_rss_bytes": 6456758272,
+      "other_cpu_s": 0.12027801199999288,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 142,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 6815076352,
+    "other_cores": 0.041393417552632275,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.08915516792330891,
+    "trials": [
+     {
+      "wall_s": 3.0337618809426203,
+      "cpu_s": 23.389136030000003,
+      "peak_rss_bytes": 7012921344,
+      "other_cpu_s": 0.09086396999999735,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0351531750056893,
+      "cpu_s": 23.172102576000007,
+      "peak_rss_bytes": 6684835840,
+      "other_cpu_s": 0.1178974239999917,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0583798789884895,
+      "cpu_s": 23.350519062000004,
+      "peak_rss_bytes": 6820704256,
+      "other_cpu_s": 0.1994809379999971,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.034897127072327,
+      "cpu_s": 23.492546108,
+      "peak_rss_bytes": 7373701120,
+      "other_cpu_s": 0.1374538919999999,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.032554087927565,
+      "cpu_s": 23.150011753,
+      "peak_rss_bytes": 7445561344,
+      "other_cpu_s": 0.10998824700000043,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 141,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 7424921600,
+    "other_cores": 0.04315205167167063,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.09055960702244192,
+    "trials": [
+     {
+      "wall_s": 3.050152522046119,
+      "cpu_s": 23.233582938,
+      "peak_rss_bytes": 6757543936,
+      "other_cpu_s": 0.20641706199999987,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0569263860816136,
+      "cpu_s": 23.411036531,
+      "peak_rss_bytes": 6846324736,
+      "other_cpu_s": 0.23896346899999799,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.041788336005993,
+      "cpu_s": 23.381390730000007,
+      "peak_rss_bytes": 6831968256,
+      "other_cpu_s": 0.1386092699999928,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.049062045989558,
+      "cpu_s": 23.258100877000004,
+      "peak_rss_bytes": 6624911360,
+      "other_cpu_s": 0.13189912299999662,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 3.0389984550420195,
+      "cpu_s": 23.465890087999995,
+      "peak_rss_bytes": 7084859392,
+      "other_cpu_s": 0.1241099120000051,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 145,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 7036514304,
+    "other_cores": 0.055129147427146204,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "features/polars/in-memory": [
+   {
+    "status": "measured",
+    "setup_s": 0.08984220109414309,
+    "trials": [
+     {
+      "wall_s": 0.3755505180452019,
+      "cpu_s": 1.3521716069999998,
+      "peak_rss_bytes": 1643888640,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.5153871990041807,
+      "cpu_s": 1.6717742429999998,
+      "peak_rss_bytes": 1798139904,
+      "other_cpu_s": 0.028225757000000185,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.5110509269870818,
+      "cpu_s": 1.657421596999999,
+      "peak_rss_bytes": 1808883712,
+      "other_cpu_s": 0.04257840300000093,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.44918660703115165,
+      "cpu_s": 1.5624581530000015,
+      "peak_rss_bytes": 1799188480,
+      "other_cpu_s": 0.02754184699999862,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.4451650590635836,
+      "cpu_s": 1.5285567220000011,
+      "peak_rss_bytes": 1794310144,
+      "other_cpu_s": 0.03144327799999891,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 59,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1759608832,
+    "other_cores": 0.0565200569041891,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.09228411200456321,
+    "trials": [
+     {
+      "wall_s": 0.38280772999860346,
+      "cpu_s": 1.418582259,
+      "peak_rss_bytes": 1716731904,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.5023921410320327,
+      "cpu_s": 1.6976657910000004,
+      "peak_rss_bytes": 1930174464,
+      "other_cpu_s": 0.022334208999999605,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.44602819404099137,
+      "cpu_s": 1.5911802470000005,
+      "peak_rss_bytes": 1826017280,
+      "other_cpu_s": 0.0388197529999994,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.44788524706382304,
+      "cpu_s": 1.577742411000001,
+      "peak_rss_bytes": 1800089600,
+      "other_cpu_s": 0.01225758899999918,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.501674243947491,
+      "cpu_s": 1.659811769000001,
+      "peak_rss_bytes": 1772380160,
+      "other_cpu_s": 0.020188230999999,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 59,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1865347072,
+    "other_cores": 0.041038360521725596,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.09479948703665286,
+    "trials": [
+     {
+      "wall_s": 0.6095448350533843,
+      "cpu_s": 1.654815137,
+      "peak_rss_bytes": 1506779136,
+      "other_cpu_s": 0.10518486300000007,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.5453548219520599,
+      "cpu_s": 1.6926633880000006,
+      "peak_rss_bytes": 1819852800,
+      "other_cpu_s": 0.03733661199999938,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.5292556199710816,
+      "cpu_s": 1.6205310910000001,
+      "peak_rss_bytes": 1799196672,
+      "other_cpu_s": 0.07946890899999981,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.49864459701348096,
+      "cpu_s": 1.5651978320000008,
+      "peak_rss_bytes": 1937453056,
+      "other_cpu_s": 0.014802167999999227,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.5062424479983747,
+      "cpu_s": 1.6360110509999988,
+      "peak_rss_bytes": 1795055616,
+      "other_cpu_s": 0.023988949000001147,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 59,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 1890439168,
+    "other_cores": 0.09697932191977096,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "features/polars/streaming": [
+   {
+    "status": "measured",
+    "setup_s": 0.08243662700988352,
+    "trials": [
+     {
+      "wall_s": 0.3159345870371908,
+      "cpu_s": 2.3800366129999997,
+      "peak_rss_bytes": 2187485184,
+      "other_cpu_s": 0.01996338700000022,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.3229169429978356,
+      "cpu_s": 2.38820662,
+      "peak_rss_bytes": 2042507264,
+      "other_cpu_s": 0.0017933800000000666,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.3690192939247936,
+      "cpu_s": 2.4154789769999994,
+      "peak_rss_bytes": 2054111232,
+      "other_cpu_s": 0.08452102300000064,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.3271590149961412,
+      "cpu_s": 2.412905789,
+      "peak_rss_bytes": 2013073408,
+      "other_cpu_s": 0.007094211000000072,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.32418020791374147,
+      "cpu_s": 2.38109738,
+      "peak_rss_bytes": 2029318144,
+      "other_cpu_s": 0.028902620000000212,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 59,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2155728896,
+    "other_cores": 0.08574840856853491,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.08947998296935111,
+    "trials": [
+     {
+      "wall_s": 0.3253833360504359,
+      "cpu_s": 2.436828034,
+      "peak_rss_bytes": 2155667456,
+      "other_cpu_s": 0.013171966000000257,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.3220510350074619,
+      "cpu_s": 2.348078705,
+      "peak_rss_bytes": 2025148416,
+      "other_cpu_s": 0.03192129500000007,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.32600877003278583,
+      "cpu_s": 2.340209668,
+      "peak_rss_bytes": 1996398592,
+      "other_cpu_s": 0.009790332000000124,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.3246432220330462,
+      "cpu_s": 2.4103820829999982,
+      "peak_rss_bytes": 2076917760,
+      "other_cpu_s": 0.009617917000001697,
+      "read_bytes": 98304,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.32366407103836536,
+      "cpu_s": 2.3785250729999987,
+      "peak_rss_bytes": 2047397888,
+      "other_cpu_s": 0.03147492700000143,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 59,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2131021824,
+    "other_cores": 0.05918076849450109,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.08864843496121466,
+    "trials": [
+     {
+      "wall_s": 0.3224925009999424,
+      "cpu_s": 2.4078834319999998,
+      "peak_rss_bytes": 2176376832,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.3314224190544337,
+      "cpu_s": 2.3970615440000005,
+      "peak_rss_bytes": 2010992640,
+      "other_cpu_s": 0.012938455999999654,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.32232478400692344,
+      "cpu_s": 2.3751142860000005,
+      "peak_rss_bytes": 1999392768,
+      "other_cpu_s": 0.014885713999999606,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.32455512997694314,
+      "cpu_s": 2.419695357000002,
+      "peak_rss_bytes": 2048040960,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 0.36492386809550226,
+      "cpu_s": 2.3624310360000003,
+      "peak_rss_bytes": 2011123712,
+      "other_cpu_s": 0.3275689639999997,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 59,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2157670400,
+    "other_cores": 0.21335723345409344,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "top_urls/polars/in-memory": [
+   {
+    "status": "memory_limit",
+    "reason": "held more than 16 GiB",
+    "peak_anonymous_bytes": 16789635072,
+    "other_cores": null,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "top_urls/polars/streaming": [
+   {
+    "status": "memory_limit",
+    "reason": "held more than 16 GiB",
+    "peak_anonymous_bytes": 16780296192,
+    "other_cores": null,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "sessions/pandas/numpy": [
+   {
+    "status": "measured",
+    "setup_s": 0.24886559206061065,
+    "trials": [
+     {
+      "wall_s": 0.9291028060251847,
+      "cpu_s": 4.283793122,
+      "peak_rss_bytes": 5660418048,
+      "other_cpu_s": 0.006206878000000415,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9615150109166279,
+      "cpu_s": 4.506257694,
+      "peak_rss_bytes": 5662040064,
+      "other_cpu_s": 0.0037423059999994734,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.957699898048304,
+      "cpu_s": 4.624323630999999,
+      "peak_rss_bytes": 5653012480,
+      "other_cpu_s": 0.02567636900000103,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9673032430000603,
+      "cpu_s": 4.622648623,
+      "peak_rss_bytes": 5656248320,
+      "other_cpu_s": 0.007351376999999992,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9608578439801931,
+      "cpu_s": 4.568640462000001,
+      "peak_rss_bytes": 5675225088,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 5688274944,
+    "other_cores": 0.008997617655556699,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.24128810304682702,
+    "trials": [
+     {
+      "wall_s": 0.9624296900583431,
+      "cpu_s": 4.625930683999999,
+      "peak_rss_bytes": 5671759872,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9988626320846379,
+      "cpu_s": 4.777693815999999,
+      "peak_rss_bytes": 5659742208,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9605106180533767,
+      "cpu_s": 4.620598171000001,
+      "peak_rss_bytes": 5647470592,
+      "other_cpu_s": 0.029401828999999324,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9683553560171276,
+      "cpu_s": 4.600679684999999,
+      "peak_rss_bytes": 5655388160,
+      "other_cpu_s": 0.009320315000000967,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9606040009530261,
+      "cpu_s": 4.660080119,
+      "peak_rss_bytes": 5646090240,
+      "other_cpu_s": 0.07991988100000036,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 5665005568,
+    "other_cores": 0.024458428950291655,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.2397344340570271,
+    "trials": [
+     {
+      "wall_s": 0.9765332120005041,
+      "cpu_s": 4.652969304,
+      "peak_rss_bytes": 5665230848,
+      "other_cpu_s": 0.03703069600000042,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 1.0058479289291427,
+      "cpu_s": 4.813267228000001,
+      "peak_rss_bytes": 5651296256,
+      "other_cpu_s": 0.0367327719999988,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9757484819274396,
+      "cpu_s": 4.629870561999999,
+      "peak_rss_bytes": 5664870400,
+      "other_cpu_s": 0.16012943800000112,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9653035340597853,
+      "cpu_s": 4.586363322,
+      "peak_rss_bytes": 5664153600,
+      "other_cpu_s": 0.0,
+      "read_bytes": 0,
+      "answer": 26181387
+     },
+     {
+      "wall_s": 0.9639281020499766,
+      "cpu_s": 4.630292002000001,
+      "peak_rss_bytes": 5655183360,
+      "other_cpu_s": 0.06970799799999927,
+      "read_bytes": 0,
+      "answer": 26181387
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 5673406464,
+    "other_cores": 0.06211959540395804,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "funnel/pandas/numpy": [
+   {
+    "status": "measured",
+    "setup_s": 0.2462109699845314,
+    "trials": [
+     {
+      "wall_s": 35.88700017600786,
+      "cpu_s": 24.601193682999998,
+      "peak_rss_bytes": 15448518656,
+      "other_cpu_s": 3.2888063170000024,
+      "read_bytes": 2450898944,
+      "answer": 155373
+     },
+     {
+      "wall_s": 35.271818678011186,
+      "cpu_s": 24.305003834999994,
+      "peak_rss_bytes": 15458553856,
+      "other_cpu_s": 3.784996165000006,
+      "read_bytes": 787358208,
+      "answer": 155373
+     },
+     {
+      "wall_s": 34.58110670908354,
+      "cpu_s": 39.40377891899999,
+      "peak_rss_bytes": 13574578176,
+      "other_cpu_s": 3.8962210810000073,
+      "read_bytes": 1418502144,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.22643664793577,
+      "cpu_s": 31.130111736999993,
+      "peak_rss_bytes": 15144087552,
+      "other_cpu_s": 0.7298882630000065,
+      "read_bytes": 42123264,
+      "answer": 155373
+     },
+     {
+      "wall_s": 8.530889370944351,
+      "cpu_s": 32.05654822700001,
+      "peak_rss_bytes": 15456759808,
+      "other_cpu_s": 0.9834517729999916,
+      "read_bytes": 7602176,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 15443857408,
+    "other_cores": 0.10353998506253445,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.2495813179994002,
+    "trials": [
+     {
+      "wall_s": 7.700322872959077,
+      "cpu_s": 27.106576337,
+      "peak_rss_bytes": 15592263680,
+      "other_cpu_s": 0.40342366300000165,
+      "read_bytes": 237568,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.825195441022515,
+      "cpu_s": 28.084377526000004,
+      "peak_rss_bytes": 15561801728,
+      "other_cpu_s": 0.4856224739999959,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.400846229982562,
+      "cpu_s": 27.99190556100001,
+      "peak_rss_bytes": 15264051200,
+      "other_cpu_s": 0.4780944389999888,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.592996553983539,
+      "cpu_s": 27.301882184000007,
+      "peak_rss_bytes": 15591485440,
+      "other_cpu_s": 0.3781178159999925,
+      "read_bytes": 917504,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.457511478103697,
+      "cpu_s": 27.486172417999995,
+      "peak_rss_bytes": 15242125312,
+      "other_cpu_s": 0.3238275820000034,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 15546531840,
+    "other_cores": 0.05448279001533079,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.2518861109856516,
+    "trials": [
+     {
+      "wall_s": 7.5047238599509,
+      "cpu_s": 26.511689390999997,
+      "peak_rss_bytes": 15637004288,
+      "other_cpu_s": 0.42831060900000395,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.679478280013427,
+      "cpu_s": 27.876646631,
+      "peak_rss_bytes": 15585226752,
+      "other_cpu_s": 0.49335336900000115,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.2813408500514925,
+      "cpu_s": 27.613387392999996,
+      "peak_rss_bytes": 15308623872,
+      "other_cpu_s": 0.5766126070000048,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.44812163093593,
+      "cpu_s": 27.508321441999996,
+      "peak_rss_bytes": 15555883008,
+      "other_cpu_s": 0.3716785580000028,
+      "read_bytes": 0,
+      "answer": 155373
+     },
+     {
+      "wall_s": 7.599696799996309,
+      "cpu_s": 27.822121758999998,
+      "peak_rss_bytes": 15569145856,
+      "other_cpu_s": 0.3378782410000021,
+      "read_bytes": 0,
+      "answer": 155373
+     }
+    ],
+    "engine_threads": 25,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 15741423616,
+    "other_cores": 0.05885458674911296,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "features/pandas/groupby": [
+   {
+    "status": "measured",
+    "setup_s": 10.811973730102181,
+    "trials": [
+     {
+      "wall_s": 1.4713484210660681,
+      "cpu_s": 1.9681566260000003,
+      "peak_rss_bytes": 2920513536,
+      "other_cpu_s": 0.1818433739999996,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4561729419510812,
+      "cpu_s": 1.9419290969999992,
+      "peak_rss_bytes": 2925993984,
+      "other_cpu_s": 0.19807090300000096,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.3528001150116324,
+      "cpu_s": 1.821791439,
+      "peak_rss_bytes": 2927759360,
+      "other_cpu_s": 0.04820856100000004,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.3498961590230465,
+      "cpu_s": 1.8176414430000012,
+      "peak_rss_bytes": 2929438720,
+      "other_cpu_s": 0.11235855699999875,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.3553939280100167,
+      "cpu_s": 1.7894738550000007,
+      "peak_rss_bytes": 2932858880,
+      "other_cpu_s": 0.09052614499999923,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2861363200,
+    "other_cores": 0.09032960595117374,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.49418017105199397,
+    "trials": [
+     {
+      "wall_s": 1.488886398030445,
+      "cpu_s": 1.9639402000000001,
+      "peak_rss_bytes": 2927374336,
+      "other_cpu_s": 0.11605979999999994,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4328616810962558,
+      "cpu_s": 1.9047990069999994,
+      "peak_rss_bytes": 3081351168,
+      "other_cpu_s": 0.08520099300000061,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4562588799744844,
+      "cpu_s": 1.9171584490000004,
+      "peak_rss_bytes": 2921426944,
+      "other_cpu_s": 0.07284155099999956,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4277443990577012,
+      "cpu_s": 1.8769097710000011,
+      "peak_rss_bytes": 3072708608,
+      "other_cpu_s": 0.10309022899999887,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.3465511259855703,
+      "cpu_s": 1.7923105429999993,
+      "peak_rss_bytes": 3085193216,
+      "other_cpu_s": 0.08768945700000064,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2929926144,
+    "other_cores": 0.06499753485406565,
+    "contended": false,
+    "contended_attempts": []
+   },
+   {
+    "status": "measured",
+    "setup_s": 0.24806801800150424,
+    "trials": [
+     {
+      "wall_s": 1.4687687599798664,
+      "cpu_s": 1.9729787950000004,
+      "peak_rss_bytes": 2922549248,
+      "other_cpu_s": 0.16702120499999973,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.448700963985175,
+      "cpu_s": 1.9237575639999989,
+      "peak_rss_bytes": 2926366720,
+      "other_cpu_s": 0.04624243600000111,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4262490019900724,
+      "cpu_s": 1.891048948,
+      "peak_rss_bytes": 3084816384,
+      "other_cpu_s": 0.028951052000000033,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4191976300207898,
+      "cpu_s": 1.8878081039999994,
+      "peak_rss_bytes": 2917740544,
+      "other_cpu_s": 0.042191896000000506,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     },
+     {
+      "wall_s": 1.4109705900773406,
+      "cpu_s": 1.851519935999999,
+      "peak_rss_bytes": 2917175296,
+      "other_cpu_s": 0.05848006400000094,
+      "read_bytes": 0,
+      "answer": {
+       "rows": 20000000,
+       "digest": "a7dee09fe1d150faba0156284d1aa22d"
+      },
+      "in_key_order": true
+     }
+    ],
+    "engine_threads": 18,
+    "versions": {
+     "seqframe": "0.3.0",
+     "duckdb": "2.0.1",
+     "polars": "2.2.0",
+     "pandas": "3.1.2",
+     "pyarrow": "26.0.1",
+     "numpy": "2.5.5"
+    },
+    "peak_anonymous_bytes": 2887249920,
+    "other_cores": 0.047796495202456935,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ],
+  "top_urls/pandas/value-counts": [
+   {
+    "status": "memory_limit",
+    "reason": "held more than 16 GiB",
+    "peak_anonymous_bytes": 16779497472,
+    "other_cores": null,
+    "contended": false,
+    "contended_attempts": []
+   }
+  ]
+ },
+ "versions": {
+  "python": "3.13.18",
+  "seqframe": "0.3.0",
+  "duckdb": "2.0.1",
+  "polars": "2.2.0",
+  "pandas": "3.1.2",
+  "pyarrow": "26.0.1",
+  "numpy": "2.5.5"
+ },
+ "finished": "2026-12-28T18:48:40+00:00"
+}
