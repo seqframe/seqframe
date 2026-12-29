@@ -229,3 +229,12 @@ jobs:
 
       - name: Check the index holds every tested file
         run: python3 tools/pending_uploads.py verify https://test.pypi.org dist
+
+      # Old dev builds can only be deleted by hand, on TestPyPI's website (#650).
+      # KEEP is how many to keep; past WARN_ABOVE, about 3 GB, the run warns and
+      # its summary lists the ones to delete.
+      - name: Warn when old dev builds should be deleted
+        env:
+          KEEP: "10"
+          WARN_ABOVE: "50"
+        run: python3 tools/old_dev_builds.py https://test.pypi.org --keep "$KEEP" --warn-above "$WARN_ABOVE"

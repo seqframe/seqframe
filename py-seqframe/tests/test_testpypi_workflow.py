@@ -1,8 +1,10 @@
-"""Unit tests for tools/dev_version.py and .github/workflows/testpypi.yml."""
+"""Unit tests for tools/dev_version.py, tools/old_dev_builds.py and .github/workflows/testpypi.yml."""
 
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import os
 import re
 import subprocess
@@ -27,6 +29,7 @@ def _load_tool(name: str):
 
 dev_version = _load_tool("dev_version")
 pending_uploads = _load_tool("pending_uploads")
+old_dev_builds = _load_tool("old_dev_builds")
 
 
 def _uncommented(text: str) -> str:
@@ -241,6 +244,78 @@ def test_release_tagged_after_a_push_does_not_change_its_version(main_branch):
 
 
 # --------------------------------------------------------------------------
+# tools/old_dev_builds.py
+# --------------------------------------------------------------------------
+
+
+@pytest.fixture
+def index(monkeypatch, tmp_path):
+    """Serves ``releases`` as TestPyPI's project JSON; returns it and the job summary's path."""
+    releases: dict[str, list[dict[str, int]]] = {}
+    summary = tmp_path / "summary"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setattr(
+        old_dev_builds.urllib.request,
+        "urlopen",
+        lambda request, timeout: io.BytesIO(json.dumps({"releases": releases}).encode()),
+    )
+    return releases, summary
+
+
+def _run_old_dev_builds(keep: int, warn_above: int) -> int:
+    return old_dev_builds.main(["https://test.pypi.org", "--keep", str(keep), "--warn-above", str(warn_above)])
+
+
+def test_old_dev_builds_lists_all_but_the_latest(index, capsys):
+    releases, summary = index
+    wheels = [{"size": 29_000_000}, {"size": 31_000_000}]
+    # The latest build is the one of the latest commit: here not the highest string,
+    # and one build's base version sorts below an older one's.
+    for version in ("0.3.1.dev999", "0.4.0a1.dev2000", "0.3.1.dev3000", "0.3.1.dev1000"):
+        releases[version] = wheels
+    releases["0.3.0"] = wheels  # a tagged release is never listed
+    releases["0.3.1.dev500"] = []  # nor a build whose files are gone
+
+    assert _run_old_dev_builds(keep=2, warn_above=3) == 0
+    out = capsys.readouterr().out
+    assert "holds 4 dev builds, 240 MB" in out
+    assert "::warning title=Old dev builds to delete::" in out
+    text = summary.read_text(encoding="utf-8")
+    assert re.findall(r"^- `(.+)`$", text, re.MULTILINE) == ["0.3.1.dev1000", "0.3.1.dev999"]
+    assert "frees 120 MB" in text
+    assert "https://test.pypi.org/manage/project/seqframe/releases/" in text
+
+
+def test_old_dev_builds_is_quiet_up_to_the_threshold(index, capsys):
+    releases, summary = index
+    releases.update({f"0.3.1.dev{n}": [{"size": 1}] for n in range(1, 4)})
+    assert _run_old_dev_builds(keep=2, warn_above=3) == 0
+    assert "::warning" not in capsys.readouterr().out
+    assert not summary.exists()
+
+
+def test_old_dev_builds_does_not_fail_when_the_index_is_unreachable(monkeypatch, capsys):
+    def unreachable(request, timeout):
+        raise old_dev_builds.urllib.error.URLError("down")
+
+    monkeypatch.setattr(old_dev_builds.urllib.request, "urlopen", unreachable)
+    assert _run_old_dev_builds(keep=2, warn_above=3) == 0
+    assert "::warning title=Dev builds not counted::" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("keep", "warn_above"), [(0, 5), (6, 5)])
+def test_old_dev_builds_rejects_a_threshold_below_keep(keep, warn_above):
+    with pytest.raises(SystemExit):
+        _run_old_dev_builds(keep, warn_above)
+
+
+def test_old_dev_builds_recognizes_stamped_versions():
+    for base in ("0.3.0", "0.4.0a1", "0.4.0rc2"):
+        stamped = dev_version.compute_dev_version(base, 1798523834, set())
+        assert old_dev_builds.DEV_VERSION_RE.fullmatch(stamped), stamped
+
+
+# --------------------------------------------------------------------------
 # .github/workflows/testpypi.yml
 # --------------------------------------------------------------------------
 
@@ -305,7 +380,10 @@ def test_publish_testpypi_targets_only_main_and_testpypi_wheels():
     assert "pattern: wheels-*" in publish
     assert "name: sdist" not in publish
     assert "python3 tools/pending_uploads.py prune https://test.pypi.org dist upload" in publish
-    assert "python3 tools/pending_uploads.py verify https://test.pypi.org dist" in publish
+    verify = publish.index("python3 tools/pending_uploads.py verify https://test.pypi.org dist")
+    # The advisory count comes last, so it runs only once the upload is verified.
+    assert publish.index("python3 tools/old_dev_builds.py https://test.pypi.org") > verify
+    assert re.search(r'^          KEEP: "10"$', publish, re.MULTILINE)
 
 
 def test_concurrency_cancels_only_pull_requests():
