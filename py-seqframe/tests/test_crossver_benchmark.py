@@ -2108,7 +2108,7 @@ def execute(run, tmp_path, monkeypatch):
     ran = {"adapter": workload.adapters[0].name, "contract": workload.contract}
     calls = []
 
-    def start(answer=lambda response: None, frame=lambda subject: None, reference_error=None, log=lambda message: None):
+    def start(answer=lambda response: None, frame=lambda subject: None, reference_error=None, log=lambda message: None, cache=None):
         def call(self, python, script, request):
             calls.append(script)
             if script == "reference.py":
@@ -2124,7 +2124,11 @@ def execute(run, tmp_path, monkeypatch):
 
         monkeypatch.setattr(runner, "load_suite", lambda *args: suite)
         monkeypatch.setattr(runner, "environment", lambda *args: Path("python"))
-        monkeypatch.setattr(runner, "prepare", lambda *args: ({"d": data}, {"d": described}, {}))
+        prepared = {"d": described}, {}
+        if cache:  # The catalog's data, in a cache of its own.
+            use_catalog(run)
+            prepared = {"d": {**run["suite"]["datasets"]["d"], "sha256": described["sha256"]}}, run["preparation"]
+        monkeypatch.setattr(runner, "prepare", lambda *args: ({"d": data}, *prepared))
         monkeypatch.setattr(runner.Session, "call", call)
         measured = [{**make_subject(label, digest), "files": {}} for label, digest in (("a", "a"), ("b", "b"))]
         for subject in measured:
@@ -2133,7 +2137,7 @@ def execute(run, tmp_path, monkeypatch):
         plan = {**run["plan"], "workloads": [workload.name]}
         store = subjects.Store(tmp_path / "store")
         with closing(runner.Session("foundation", store, tmp_path / "repo", 9)) as session:
-            return runner.execute(session, measured, plan, log)
+            return runner.execute(session, measured, plan, log, runner.DataOptions(cache=cache or tmp_path / "unused"))
 
     return start, calls, tmp_path / "store" / "refused"
 
@@ -2161,6 +2165,13 @@ def test_two_runs_on_this_machine_are_comparable(execute):
     assert "/" not in storage["store"]["filesystem"] and storage["store"]["block_bytes"] > 0
     row = compare.compare(first, "a", second, "b")["lanes"]["equivalent"][0]
     assert (row["status"], row["reasons"]) == ("comparable", [])
+
+
+def test_the_dataset_cache_is_told_from_the_store(execute, tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    monkeypatch.setattr(host, "storage", lambda path: {"filesystem": path.name, "block_bytes": 1})
+    storage = execute[0](cache=cache)["host"]["storage"]
+    assert {place: s["filesystem"] for place, s in storage.items()} == {"store": "store", "dataset_cache": "cache"}
 
 
 def test_apple_silicon_names_its_features_by_key(monkeypatch):
