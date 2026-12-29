@@ -57,6 +57,7 @@ SeqFrame is a sequence-oriented data processing library with a Rust core and Pyt
 src/                           # Rust kernel
 ├── lib.rs                     # SeqFrameTable struct + single #[pymethods] block
 ├── engine.rs                  # DataFusion session/context management
+├── capture.rs                 # What an execution ran (#671); every collect/count/stream goes through it
 ├── ops/                       # Operation implementations (helper functions)
 │   ├── basic.rs              # filter, select, search_first
 │   ├── derive.rs             # derive, cum_sum

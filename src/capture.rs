@@ -62,12 +62,23 @@ thread_local! {
 }
 
 /// What one capture has seen so far.
-#[derive(Default)]
 pub(crate) struct Capture {
-    executed: Mutex<Vec<Executed>>,
+    /// `None` once the capture has ended. A stream read on after that can
+    /// still plan the input of a sort, which nobody would collect.
+    executed: Mutex<Option<Vec<Executed>>>,
     routes: Mutex<Vec<Route>>,
     /// The tasks of the direct reader under way, and the threads they ran on.
     workers: Mutex<(usize, BTreeSet<Option<usize>>)>,
+}
+
+impl Capture {
+    fn new() -> Self {
+        Capture {
+            executed: Mutex::new(Some(Vec::new())),
+            routes: Mutex::default(),
+            workers: Mutex::default(),
+        }
+    }
 }
 
 /// A plan on its way to be executed, and what it looked like before.
@@ -324,13 +335,17 @@ impl Capture {
             text: displayable(plan.as_ref()).indent(true).to_string(),
             nodes: describe(plan),
         };
-        lock(&self.executed).push(executed);
+        if let Some(seen) = lock(&self.executed).as_mut() {
+            seen.push(executed);
+        }
     }
 
     /// Everything seen, with the metrics as they are now.
     fn finish(&self) -> Captured {
-        let executions = std::mem::take(&mut *lock(&self.executed))
+        let executions = lock(&self.executed)
+            .take()
             .into_iter()
+            .flatten()
             .map(|executed| Execution {
                 site: executed.site,
                 target_partitions: executed.target_partitions,
@@ -529,7 +544,7 @@ pub(crate) fn _begin_execution_capture() -> PyResult<()> {
                 "this thread already captures its executions",
             ));
         }
-        *active = Some(Arc::default());
+        *active = Some(Arc::new(Capture::new()));
         Ok(())
     })
 }

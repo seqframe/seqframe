@@ -299,7 +299,9 @@ def _pairing(o: dict[str, Any], mine: list[dict[str, Any]]) -> list[str]:
     return found
 
 
-def _observed(o: dict[str, Any], mine: list[dict[str, Any]], inputs: list[str]) -> dict[str, Any]:
+def _observed(
+    o: dict[str, Any], mine: list[dict[str, Any]], inputs: list[str], scrub: Callable[[Any], Any]
+) -> dict[str, Any]:
     """The record of a process that answered as the run's did."""
     before = {r["sha256"] for other in mine for r in other["results"]}
     plain, captured = o["timings"]["plain"], o["timings"]["captured"]
@@ -319,7 +321,7 @@ def _observed(o: dict[str, Any], mine: list[dict[str, Any]], inputs: list[str]) 
     }
     if o["captures"]:
         trials = [
-            ([plans.normalized(e, inputs) for e in seen["executions"]], seen["routes"]) for seen in o["captures"]
+            ([plans.normalized(e, inputs, scrub) for e in seen["executions"]], seen["routes"]) for seen in o["captures"]
         ]
         executions, routes = trials[-1]
         return {
@@ -338,7 +340,7 @@ def _observed(o: dict[str, Any], mine: list[dict[str, Any]], inputs: list[str]) 
             else "a scalar plans and runs inside its call, and the build has no execution capture"
         )
         return {"status": UNAVAILABLE, "reasons": [why]}
-    text = plans.normalizer(inputs)(o["explained"]["physical_plan"]).rstrip()
+    text = scrub(plans.normalizer(inputs)(o["explained"]["physical_plan"])).rstrip()
     return {
         "status": PLANNED,
         **record,
@@ -418,7 +420,7 @@ def collect(
         if reasons := _pairing(observed, mine):
             records[index] |= {"status": UNPAIRED, "reasons": reasons}
         else:
-            records[index] |= _observed(observed, mine, inputs)
+            records[index] |= _observed(observed, mine, inputs, session.scrub)
     value = {
         "schema": SCHEMA,
         "started": started.isoformat(timespec="seconds"),

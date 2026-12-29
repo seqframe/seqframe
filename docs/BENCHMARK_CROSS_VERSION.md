@@ -204,9 +204,10 @@ The Parquet file is in the page cache after the warm-ups, so these are
 warm-cache figures. Keep the store on the same filesystem when comparing
 peak RSS across runs: the run does not identify that filesystem.
 
-Not measured, because no build reports it: physical planning time apart from
-execution, per-operator rows, time and spills, which kernel ran or why it
-declined, and bytes read. `export` lists each one with its reason.
+A run does not say what the builds executed: which plan, whether a direct
+Parquet reader answered instead, or what each operator counted. That is a
+record of its own, made by [`diagnose`](#what-each-build-executed). Physical
+planning time apart from execution is in neither. `export` lists each one with its reason.
 
 After reading each peak, the worker writes that trial's result to a scratch
 file outside the timed region. Allow space for all trials of a process and
@@ -246,6 +247,133 @@ cannot be compared with itself.
 They have separate tables because they answer different questions: whether the
 engine got faster, and what a user sees after upgrading. Do not compare
 figures across them.
+
+## What each build executed
+
+A ratio can come from another plan, another route or fewer busy partitions
+instead of a faster kernel. `diagnose` asks the builds of a saved run the same
+questions again and records what ran (#671):
+
+```bash
+python benchmarks/crossver/cli.py diagnose DIR/run.json --out DIR
+python benchmarks/crossver/cli.py plans DIR/diagnostics.json --base old --candidate new
+```
+
+It writes `diagnostics.json` (`ltseq-crossver-diagnostics/1`) and, for each
+subject after the first, `plans-LABEL.json` and `.md`
+(`ltseq-crossver-plan-diff/1`). The second command makes such a diff again, or
+one between two files with `--base-diagnostics`.
+
+**The run stays as it is.** Its processes observe nothing, its schema has not
+changed, and it names no diagnostics. The diagnostics name the run by digest.
+The collector is outside the suite's digest, so runs and baselines from before it stay comparable.
+
+### Pairing
+
+Diagnostics explain a run only if nothing else changed. The command exits 2,
+before it builds anything, when the suite digest, the dependency lock or any
+recorded property of the host is not the run's, and names what differs. It
+also refuses a wheel or a data file with another digest. An old run can
+therefore still be read, compared and replayed, but not diagnosed after the
+suite or the machine changed; measure it again for that.
+
+One process per subject, lane and workload then does what the run's did, with
+the run's pin, warm-ups and trials. Each record has one of these statuses:
+
+| Status | Meaning |
+|---|---|
+| `captured` | The plans and direct readers that ran, with their metrics |
+| `planned` | Only the plan the build shows for the query. The build cannot say what it executed |
+| `unpaired` | The process used another adapter, contract or layout than the run's, failed, or gave a result with another verdict. It explains nothing, so nothing else of it is kept |
+| `unavailable` | Nothing could be had, with the reason |
+
+**What observing costs.** Every trial runs twice, with and without the capture, in alternating order.
+`captured_over_plain` is the ratio of their median wall times, and
+`plain_over_run` compares the plain trials with the run's. The first is the
+overhead of the capture inside the timed region: describing each plan before it runs.
+DataFusion counts its metrics either way. Reading them happens after the clock
+stops. Neither time belongs in a comparison of builds.
+
+### What is recorded
+
+- **The plan.** For each execution, the optimized physical plan as text and as
+  operators: edges, sort keys with direction and NULL placement, fetch, the
+  order and distribution each operator requires and guarantees, partitioning,
+  and what only some have, such as a join's build side or an aggregate's mode. A `sort` plans and
+  runs its input on its own, so that is a second execution, `sort_input`.
+- **The route.** For a terminal that has a direct Parquet reader, whether it
+  `ran`, `declined` after it was chosen (a plan then answered), was
+  `not_eligible`, or `failed`. An eligible query alone does not show that the reader ran.
+- **The metrics** of each operator, per partition, under DataFusion's own names.
+  Rows in are the rows its inputs returned. An operator without metrics has
+  `null`, and a metric it never registered is absent; a 0 was counted.
+- **Parallelism.** `engine` is what was asked for. `parallelism` is what there was: each
+  execution's partitions, how many of them returned a row at the
+  operator where most did (`active`), and a direct reader's tasks and the threads that took them.
+- **The engine** version and the session options that differ from its defaults.
+- **`missing`**, with a reason for each part above that is not there.
+
+Do not add up times. `elapsed_compute` and the other times are summed over
+partitions that worked at once, so one operator's can exceed the query's wall
+time, and operators overlap. Use them to compare the same operator between
+builds. The metrics are the engine's own counts: `peak_rss_bytes` in the run
+is what the process held, and spill or memory gauges do not add up to it (#601).
+Compiler stages are #230's.
+
+### Fingerprints
+
+`fingerprint` is the digest of the routes and of every plan's structure.
+Paths, generated names such as `__common_expr_7`, a dynamic filter's current
+value and all measurements are left out. A changed sort, fetch, predicate,
+partition count or outcome of a direct reader changes it. Each captured trial has its own; if they differ, the diff
+says `unstable` and compares nothing. The plan's text is part of it, so a DataFusion
+release that prints an operator differently changes it too: the diff names both versions.
+
+Reading the file computes fingerprints and everything derived from the plans again, and
+refuses a file where they do not match.
+
+### Aggregations
+
+`aggregations` has one entry per `AggregateExec`, root first:
+
+- `mode` and `group_clustering_mode` as the engine reports them, with the
+  partitioning and order of its input and output, and `input_path`, the
+  exchanges, sorts and merges between it and the next aggregate or the source.
+- `reduction`, rows out over rows in across all workers. On a `Partial` stage that is partial rows over raw rows.
+  A key that several workers meet is a partial row in each,
+  so the number of distinct groups would understate it. It is `null` for an empty input.
+- `exchange`, the hash exchange in front of the stage. `estimated_bytes_over_unreduced` compares it with the input of the
+  lowest aggregate below it. Both sizes are those of Arrow buffers, which
+  can hold more than their rows need, so they are estimates.
+- `rows_in_skew` and `rows_out_skew`, the busiest partition over the mean, and `spill`.
+- `skipped_rows`, the rows a partial stage passed on unaggregated because it found
+  too little to reduce while it ran. That is a decision at run time. When
+  the planner never split the aggregate, `mode` is `Single` or
+  `SinglePartitioned`, and there is no partial stage to skip.
+
+Time to the first output and to the last row are in `timings`, per trial.
+
+### Builds from before the capture
+
+The capture is `seqframe._testing.capture_execution`. A build without it, such
+as `v0.1.0`, gives a `planned` record from `_explain_pipeline()` or
+`explain_plan()`: the text of a stream's plan, without metrics or routes. A
+scalar plans inside its call, so its record is `unavailable`. A diff
+against such a build compares only the text both sides can show, and says so (`text` under "Compared").
+
+### Plan diffs
+
+A row is `same_plan`, `plan_changed`, `route_changed` (another reader outcome or
+another set of executions), `unstable`, `not_comparable` (other data,
+contract, suite or pin) or `unavailable`. A changed row lists the operators added and
+removed, the fields that differ where the operators are the same, and a diff of the texts.
+
+The diff is advisory (`"advisory": true`): it holds no timing and no
+threshold, and the exit status does not depend on it. A changed plan can be the improvement.
+A regression gate (#600) can read it beside its calibrated thresholds, not in place of them.
+
+The capture sees the thread that began it and is private: field names inside a node follow DataFusion's and can
+change with it.
 
 ## Statuses
 

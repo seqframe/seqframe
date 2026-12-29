@@ -92,6 +92,25 @@ def test_a_tails_input_and_the_sorts_under_it_are_captured(path):
     assert total(held[0], "output_rows") == ROWS
 
 
+def test_a_join_says_which_side_it_builds(path):
+    t = SeqFrame.read_parquet(path)
+    joined = t.join(t.filter(lambda r: r.v > 50), on=lambda a, b: a.k == b.k, how="inner")
+    (execution,) = seen_by(lambda: pa.table(joined))["executions"]
+    (join,) = named(execution, "HashJoinExec")
+    assert (join["details"]["build_side"], join["details"]["join_type"]) == ("left", "Inner")
+    assert len(join["required_distribution"]) == len(join["maintains_order"]) == 2
+
+
+def test_a_stream_read_after_its_capture_ended_adds_nothing(path):
+    t = SeqFrame.read_parquet(path).sort("v")
+    with capture_execution() as seen:
+        reader = pa.RecordBatchReader.from_stream(t)
+    before = [e["site"] for e in seen["executions"]]
+    assert before[0] == "arrow_stream"
+    assert reader.read_all().num_rows == ROWS  # The sort may plan and run its input only now.
+    assert [e["site"] for e in seen["executions"]] == before
+
+
 def test_what_an_operator_does_not_report_is_not_zero(path):
     t = SeqFrame.read_parquet(path).sort("v").tail(5)
     seen = seen_by(lambda: pa.table(t))

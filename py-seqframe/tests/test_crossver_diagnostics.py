@@ -224,6 +224,19 @@ def test_an_aggregation_says_how_it_was_split_and_how_far_each_stage_reduced(pat
     assert final["spill"] == {"spill_count": 0, "spilled_bytes": 0, "spilled_rows": 0}
 
 
+def test_a_skip_at_run_time_is_not_a_stage_the_planner_left_out(path):
+    """Every key is its own group, so the partial stage finds nothing to reduce and stops trying."""
+    n = 400_000
+    with pinned_engine(target_partitions=2):
+        t = seqframe.SeqFrame.from_arrow(pa.table({"k": range(n), "v": range(n)}))
+    with capture_execution() as seen:
+        assert pa.table(totals(t)).num_rows == n
+    final, partial = plans.aggregations(plans.normalized(seen["executions"][0], []))
+    assert (final["mode"], partial["mode"]) == ("FinalPartitioned", "Partial")
+    assert 0 < partial["skipped_rows"] <= n
+    assert partial["reduction"] == 1
+
+
 def test_an_aggregation_on_one_partition_is_planned_in_one_stage(path):
     (stage,) = plans.aggregations(executed(path, totals, partitions=1))
     assert (stage["mode"], stage["rows_in"], stage["rows_out"]) == ("Single", ROWS, 20)
@@ -384,6 +397,23 @@ def test_a_run_is_paired_with_what_its_builds_executed(bench, events):
     assert shown["timings"]["captured"] is None and shown["captured_over_plain"] is None
     assert "did not run" in shown["missing"]["metrics"]
     assert old["equivalent", "session_count_10k"]["status"] == "unavailable"
+
+
+def test_a_local_path_anywhere_in_a_plan_is_redacted_and_the_record_still_whole(bench):
+    run = bench.run(SMALL[:1])
+    repo = str((bench.tmp_path / "repo").resolve())
+
+    def leak(script, request, response):
+        for seen in response.get("captures", ()):
+            seen["executions"][0]["nodes"][0]["display"] += f" {repo}/x"
+        if response.get("explained"):
+            response["explained"]["physical_plan"] += f" {repo}/x"
+
+    bench.answer = leak
+    found = bench.diagnose(run)
+    assert {r["status"] for r in found["records"]} == {"captured", "planned"}
+    assert repo not in found.data.decode()
+    assert "$REPO/x" in found.data.decode()
 
 
 def test_diagnostics_change_neither_the_run_nor_the_suites_digest(bench):

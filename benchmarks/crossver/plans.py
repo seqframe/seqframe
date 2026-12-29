@@ -135,9 +135,16 @@ def rows_in(nodes: list[dict[str, Any]], index: int) -> int | None:
     return None if not counts or None in counts else sum(c for c in counts if c is not None)
 
 
-def normalized(execution: dict[str, Any], inputs: Iterable[str]) -> dict[str, Any]:
-    """One execution without what is volatile, with its metrics combined and its fingerprint."""
-    clean = normalizer(inputs)
+def normalized(execution: dict[str, Any], inputs: Iterable[str], scrub: Callable[[Any], Any] = lambda v: v) -> dict[str, Any]:
+    """One execution without what is volatile, with its metrics combined and its fingerprint.
+
+    ``scrub`` takes out what else must not be published, before the fingerprint is made.
+    """
+    volatile = normalizer(inputs)
+
+    def clean(value: Any) -> Any:
+        return scrub(volatile(value))
+
     # The text first: it names everything in the order a reader meets it.
     text = clean(execution["physical_plan"]).rstrip()
     nodes = [
