@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
-import time
+import subprocess
 import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "testpypi.yml"
@@ -172,19 +174,70 @@ def test_stamp_accepts_the_real_pyproject(tmp_path, monkeypatch):
     _assert_accepted_by_pending_uploads(stamped)
 
 
-def test_stamp_defaults_to_current_unix_epoch_seconds(tmp_path, monkeypatch):
-    pyproject = _write_pyproject(tmp_path, "0.3.0")
+class _MainBranch:
+    """A git repository standing in for main, stamped the way the sdist job does."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.git("init", "--quiet")
+
+    def git(self, *args: str, date: int = 0) -> str:
+        env = {
+            **os.environ,
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+            "GIT_AUTHOR_DATE": f"@{date} +0000",
+            "GIT_COMMITTER_DATE": f"@{date} +0000",
+        }
+        return subprocess.run(
+            ["git", *args], cwd=self.path, env=env, capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    def push(self, version: str, date: int) -> str:
+        _write_pyproject(self.path, version)
+        self.git("add", "pyproject.toml")
+        self.git("commit", "--quiet", "--allow-empty", "-m", "change", date=date)
+        return self.git("rev-parse", "HEAD")
+
+    def run_sdist(self, sha: str) -> Version:
+        """What the sdist job stamps for ``sha``, on a first attempt or a re-run."""
+        self.git("checkout", "--quiet", "--force", "--detach", sha)
+        return Version(dev_version.stamp(self.path / "pyproject.toml"))
+
+
+@pytest.fixture
+def main_branch(tmp_path, monkeypatch) -> _MainBranch:
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    return _MainBranch(tmp_path)
 
-    before = int(time.time())
-    stamped = dev_version.stamp(pyproject, tags={"v0.3.0"})
-    after = int(time.time())
 
-    match = re.fullmatch(r"0\.3\.1\.dev(\d+)", stamped)
-    assert match is not None, stamped
-    epoch = int(match.group(1))
-    assert before <= epoch <= after
-    assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"] == stamped
+def test_rerun_of_an_older_push_does_not_outrank_a_newer_one(main_branch):
+    main_branch.push("0.3.0", 1798520000)
+    main_branch.git("tag", "v0.3.0")
+    a = main_branch.push("0.3.0", 1798523834)
+    b = main_branch.push("0.3.0", 1798524154)
+
+    first_a, published_b, rerun_a = (main_branch.run_sdist(sha) for sha in (a, b, a))
+    assert first_a == Version("0.3.1.dev1798523834")
+    assert published_b == Version("0.3.1.dev1798524154")
+    assert rerun_a == first_a < published_b
+
+
+def test_release_tagged_after_a_push_does_not_change_its_version(main_branch):
+    a = main_branch.push("0.3.0", 1798523834)
+    b = main_branch.push("0.3.0", 1798524154)
+    first_a, published_b = main_branch.run_sdist(a), main_branch.run_sdist(b)
+
+    release = main_branch.push("0.3.0", 1798525000)
+    main_branch.git("tag", "v0.3.0", release)
+    after_release = main_branch.push("0.3.0", 1798526000)
+
+    assert main_branch.run_sdist(a) == first_a < published_b < Version("0.3.0")
+    assert main_branch.run_sdist(after_release) == Version("0.3.1.dev1798526000") > Version("0.3.0")
 
 
 # --------------------------------------------------------------------------
@@ -212,6 +265,10 @@ def test_workflow_jobs_timeouts_and_guards():
         assert minutes is not None and minutes.isdigit(), f"{name} missing timeout-minutes"
     assert "run: python3 tools/dev_version.py stamp --pyproject pyproject.toml\n" in JOBS["sdist"]
     assert "--run-number" not in _uncommented(JOBS["sdist"])
+    # The version comes from the commit's history, which a shallow clone lacks.
+    assert "          fetch-depth: 0\n" in JOBS["sdist"]
+    # A re-run of the publish job alone reuses the wheels and the version of the first attempt.
+    assert "dev_version.py" not in JOBS["wheels"] + JOBS["publish-testpypi"]
 
 
 def test_wheels_builds_only_linux_abi3_with_pinned_toolchain():

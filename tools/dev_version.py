@@ -4,15 +4,22 @@ TestPyPI rejects uploading a second file under a version/filename it already
 holds, and Cargo.toml requires SemVer (which rejects ``.devN``). This helper
 updates only ``[project].version`` in ``pyproject.toml`` in the CI workspace,
 leaving ``Cargo.toml`` untouched so maturin builds a wheel whose PEP 440
-version never collides with a release tag or an earlier run.
+version never collides with a release or with another commit's build.
 
     python3 tools/dev_version.py stamp --pyproject pyproject.toml [--timestamp EPOCH] [--repo DIR]
 
-When ``v<base_version>`` already exists as a git tag (for example, ``0.3.0``
-after ``v0.3.0`` has been released), the patch number is bumped by one so the
-resulting ``0.3.1.dev<epoch>`` sorts above the published release under PEP 440.
-When the tag does not exist yet, ``<base_version>.dev<epoch>`` is used directly.
-``<epoch>`` is the Unix epoch timestamp in seconds (defaulting to current time).
+When the checked-out commit contains the release tag ``v<base_version>`` (for
+example, ``0.3.0`` after ``v0.3.0`` has been released), the patch number is
+bumped by one so the resulting ``0.3.1.dev<epoch>`` sorts above the published
+release under PEP 440. Otherwise ``<base_version>.dev<epoch>`` is used directly.
+``<epoch>`` is the commit time of the checked-out commit, in Unix epoch seconds.
+
+Both inputs come from the commit rather than from the clock and the full tag
+list, because a re-run of all jobs builds the original commit again: stamped
+with the time of the re-run, an old commit would outrank a newer one that was
+published in between. Only a release tag put later on that commit or on one of
+its ancestors still changes its version. The tag lookup needs the commit's full history, so a
+shallow clone is not enough.
 
 Only the standard library is used.
 """
@@ -24,7 +31,6 @@ import os
 import re
 import subprocess
 import sys
-import time
 import tomllib
 from collections.abc import Collection
 from pathlib import Path
@@ -36,20 +42,23 @@ PROJECT_HEADER_RE = re.compile(r"^\[project\]\s*$")
 VERSION_LINE_RE = re.compile(r'^(version\s*=\s*)"([^"]+)"(\s*(?:#.*)?)$')
 
 
-def existing_tags(repo: Path) -> set[str]:
-    """Return the set of git tag names present in ``repo``."""
+def _git(repo: Path, *args: str) -> str:
     try:
-        result = subprocess.run(
-            ["git", "tag", "-l"],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        result = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True)
     except (OSError, subprocess.CalledProcessError) as exc:
         detail = getattr(exc, "stderr", None) or str(exc)
-        raise SystemExit(f"failed to list git tags in {repo}: {detail.strip()}") from exc
-    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+        raise SystemExit(f"git {' '.join(args)} failed in {repo}: {detail.strip()}") from exc
+    return result.stdout
+
+
+def contained_tags(repo: Path) -> set[str]:
+    """Return the names of the git tags on the checked-out commit or its ancestors."""
+    return set(_git(repo, "tag", "--merged", "HEAD").split())
+
+
+def commit_timestamp(repo: Path) -> int:
+    """Return the commit time of the checked-out commit in Unix epoch seconds."""
+    return int(_git(repo, "show", "-s", "--format=%ct", "HEAD"))
 
 
 def compute_dev_version(base_version: str, timestamp: int, tags: Collection[str]) -> str:
@@ -127,8 +136,9 @@ def stamp(
     """Stamp ``pyproject`` with a computed dev version and emit it to ``GITHUB_OUTPUT``."""
     text = pyproject.read_text(encoding="utf-8")
     base_version = tomllib.loads(text)["project"]["version"]
-    tag_set = existing_tags(repo if repo is not None else pyproject.parent) if tags is None else tags
-    epoch = int(time.time()) if timestamp is None else timestamp
+    git_dir = repo if repo is not None else pyproject.parent
+    tag_set = contained_tags(git_dir) if tags is None else tags
+    epoch = commit_timestamp(git_dir) if timestamp is None else timestamp
     dev_version = compute_dev_version(base_version, epoch, tag_set)
     updated = rewrite_project_version(text, dev_version)
     pyproject.write_text(updated, encoding="utf-8")
@@ -152,13 +162,13 @@ def main(argv: list[str] | None = None) -> int:
         "--timestamp",
         type=int,
         default=None,
-        help="Unix epoch timestamp in seconds (defaults to current time)",
+        help="Unix epoch timestamp in seconds (defaults to the checked-out commit's commit time)",
     )
     stamp_parser.add_argument(
         "--repo",
         type=Path,
         default=None,
-        help="Git repository directory for reading tags (defaults to pyproject's parent directory)",
+        help="Git repository directory for reading the commit and its tags (defaults to pyproject's parent directory)",
     )
 
     args = parser.parse_args(argv)
