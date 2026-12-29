@@ -356,6 +356,8 @@ class IOMixin:
           links to it keep the old contents, and replacing it needs write
           access to its directory.
 
+        A table without rows is written as its header line alone.
+
         Args:
             path: Path where the CSV file will be written
 

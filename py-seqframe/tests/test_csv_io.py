@@ -2,9 +2,11 @@
 Integration tests for Phase 2: CSV IO and display
 """
 
+import os
+
+import pyarrow as pa
 import pytest
 from seqframe import SeqFrame
-import os
 
 # Get the project root directory
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "../.."))
@@ -163,6 +165,57 @@ class TestWriteCSV:
         t2 = SeqFrame.read_csv(out)
         assert len(t2) <= len(t)
         assert len(t2) > 0
+
+    @pytest.mark.parametrize("source", ["memory", "sorted", "parquet", "csv"])
+    def test_write_csv_without_rows_writes_the_header(self, tmp_path, engine_layout, source):
+        """A query that matches no rows keeps its column names (#634)."""
+        rows = SeqFrame.from_arrow(pa.table({"x": [1, 2, 3], "s": ["a", "b", "c"]}))
+        if source == "memory":
+            t = rows
+        elif source == "sorted":
+            t = rows.sort("x")
+        elif source == "parquet":
+            rows.write_parquet(str(tmp_path / "in.parquet"))
+            t = SeqFrame.read_parquet(str(tmp_path / "in.parquet"))
+        else:
+            rows.write_csv(str(tmp_path / "in.csv"))
+            t = SeqFrame.read_csv(str(tmp_path / "in.csv"))
+        none = t.filter(lambda r: r.x > 9)
+        results = {
+            "filter": (none, "x,s\n"),
+            "head": (t.head(0), "x,s\n"),
+            "slice": (t.slice(5, 2), "x,s\n"),
+            "derive": (none.derive(y=lambda r: r.x + 1), "x,s,y\n"),
+            "select": (none.select("s"), "s\n"),
+            "distinct": (none.distinct("x"), "x,s\n"),
+            "agg": (none.group_by("s").agg(n=lambda g: g.x.sum()), "s,n\n"),
+        }
+        out = tmp_path / "out.csv"
+        for name, (result, header) in results.items():
+            out.write_text("old")
+            result.write_csv(str(out))
+            assert out.read_text() == header, name
+        assert SeqFrame.read_csv(str(out)).columns == ["s", "n"]
+
+    @pytest.mark.parametrize("batches", [0, 1, 2])
+    def test_write_csv_of_empty_batches_writes_one_header(self, tmp_path, batches):
+        """A source without rows, with or without empty batches."""
+        schema = pa.schema({"x": pa.int64(), "s": pa.string()})
+        empty = pa.RecordBatch.from_pylist([], schema=schema)
+        t = SeqFrame.from_arrow(pa.Table.from_batches([empty] * batches, schema=schema))
+        out = tmp_path / "out.csv"
+        t.write_csv(str(out))
+        assert out.read_text() == "x,s\n"
+
+    def test_write_csv_without_rows_refuses_what_csv_cannot_hold(self, tmp_path):
+        """A list column fails with no rows as it does with some, and the old file stays."""
+        t = SeqFrame.from_arrow(pa.table({"x": [1, 2], "l": [[1], [2]]}))
+        out = tmp_path / "out.csv"
+        out.write_text("old")
+        for result in (t, t.filter(lambda r: r.x > 9)):
+            with pytest.raises(ValueError, match="CSV"):
+                result.write_csv(str(out))
+            assert out.read_text() == "old"
 
 
 class TestIOErrorHandling:
