@@ -450,9 +450,8 @@ class _LazyFirstSeqFrame:
     """
     Lazy wrapper returned by NestedTable.first().
 
-    Defers materialization until needed. Intercepts count()/len() to use the
-    fast group_ordered_count() Rust path that avoids building per-row metadata
-    arrays (saves ~0.71s on 100M rows).
+    Defers materialization until needed. count() and len() ask Rust's
+    group_ordered_count(), which computes only where each group starts.
 
     For all other operations, materializes eagerly via flatten().first_row()
     and delegates to the resulting SeqFrame.
@@ -497,17 +496,10 @@ class _LazyFirstSeqFrame:
     # -- Fast path: count / len --
 
     def count(self) -> int:
-        """Fast path: count groups without materializing per-row arrays."""
+        """Count the groups without materializing their first rows."""
         # As flatten() does (#298).
         staged, expr_dict, _ = self._nested._staged_key()
-        # `None` means the kernel does not count this input (an unsupported
-        # predicate, or a Parquet source not read by one file's local path):
-        # count the materialized first rows. An error is a failure and
-        # propagates; a retry would hide it (#152).
-        count = staged.group_ordered_count(expr_dict)
-        if count is None:
-            return self._materialize().count()
-        return count
+        return staged.group_ordered_count(expr_dict)
 
     def __len__(self) -> int:
         return self.count()

@@ -274,8 +274,7 @@ Certain sequence-heavy operations use dedicated Rust code paths, especially when
 
 Examples include:
 
-- linear scans
-- parallel scans
+- parallel scans of sorted Parquet
 - as-of join binary search logic
 - pattern matching/funnel-style operations
 

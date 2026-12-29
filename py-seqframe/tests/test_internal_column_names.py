@@ -139,8 +139,8 @@ def test_an_operation_keeps_a_column_named_like_its_working_columns(op, names):
 
 @pytest.mark.parametrize("names", params(GROUPING))
 def test_group_count_keeps_a_column_named_like_a_grouping_column(names):
-    """`first().count()` counts the groups of a run predicate on its own
-    path (a linear scan), and of any other key through `first()`."""
+    """`first().count()` counts on its own plan, which names a boundary and a
+    position column of its own."""
     for key in (lambda r: r.k, lambda r: r.k != r.k.shift(1)):
         assert table(names).group_ordered(key).first().count() == table([]).group_ordered(
             key

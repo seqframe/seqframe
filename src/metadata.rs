@@ -2,7 +2,7 @@
 //!
 //! `SeqFrameTable.sort_specs` records the declared row order (column, direction,
 //! nulls placement). Every downstream consumer that rebuilds an ORDER BY —
-//! window functions, group boundary detection, linear scans, Parquet
+//! window functions, group boundary detection, Parquet
 //! file_sort_order declarations — must derive it from
 //! `SortSpec` via the helpers below instead of assuming ascending order.
 //!

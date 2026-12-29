@@ -286,8 +286,8 @@ class TestLinearScanFullSortOrder:
         """Guard the enforce_sorting assumption the fix relies on: re-sorting
         by the full declared sort keys must not add a SortExec when the plan
         already carries that ordering (MemTable.with_sort_order). If a
-        DataFusion upgrade stops eliminating the redundant Sort, the linear
-        scan general path silently regresses to O(n log n)."""
+        DataFusion upgrade stops eliminating the redundant Sort, the group
+        count of a declared table silently regresses to O(n log n)."""
         pa = pytest.importorskip("pyarrow")
 
         arrow = pa.table({"userid": [1, 1, 2, 2], "eventtime": [100, 101, 1, 2]})

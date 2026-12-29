@@ -320,7 +320,7 @@ Sequence matching and funnel-style logic.
 
 ### `src/ops/linear_scan.rs`
 
-Single-pass sequence scanning logic. Important for sorted/ordered optimizations.
+The boundary evaluator of the parallel Parquet group count, and which predicates it takes.
 
 ### `src/ops/parallel_scan.rs`
 

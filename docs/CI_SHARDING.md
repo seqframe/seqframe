@@ -8,9 +8,16 @@ same outcomes, and a merge that fails when a shard fails, is missing or was
 cancelled. It also asked for 2–4 shards and their interaction with
 pytest-xdist to be evaluated, and for sharding to be adopted only on a
 measured wall-clock gain, with its cost in runner minutes. This page
-records the tool, what was measured, and why CI is not changed yet.
+records the tool, what was measured, and why CI is not sharded.
 
-## Decision: no change to CI yet
+## Decision: not adopted
+
+The [owner's decisions of 2026-12-28 on #433](https://github.com/seqframe/seqframe/issues/433#issuecomment-8145565256)
+leave the suite unsharded. The last 12 successful `ci.yml` runs took 10–15
+minutes, and every shard would repeat the setup. The tool stays. The question
+opens again when pull-request runs miss the wall-time target of 20 minutes
+at P95 (`docs/CI_BASELINE.md`, "Targets"). The rest of this page is the
+evidence as #441 left it.
 
 `tools/pytest_shard.py` exists and is tested; `ci.yml` is unchanged. The
 measurements below are local, on one machine, at one commit, with each
@@ -307,7 +314,9 @@ What is missing before any of it:
 - Runs on GitHub's runners: the unsharded and sharded configurations on
   `ubuntu-latest` and `macos-15`, on both Python versions, each at least
   twice, with S measured from the jobs' step times (`tools/ci_baseline.py`).
-- The owner's decision on required checks and on the runner-minute target.
+- ~~The owner's decision on required checks and on the runner-minute
+  target~~: `ci-gate` alone is required, and runner minutes may not grow
+  (both above), so adopting shards needs a new decision on the second.
 - ~~#436's worker policy, verified~~: #472 verified and adopted it
   (`docs/CI_PARALLEL_TESTS.md`), so shards would run in xdist workers as
   measured here.
