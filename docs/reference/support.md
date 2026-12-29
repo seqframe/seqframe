@@ -16,7 +16,7 @@ go with this page.
 
 - **RC-verified**: the release candidate's own wheel was installed and its suite passed here, in the run recorded under Release-candidate record.
 - **CI-tested**: a CI job runs the suite here on every pull request and push to `main`.
-- **CI-tested on tags**: a CI job runs the suite here on version tags and when a maintainer starts it, not on pull requests or pushes to `main`.
+- **CI-tested daily and on tags**: a CI job runs the suite here once a day when `main` has new commits, on version tags and when a maintainer starts it, not on pull requests or pushes to `main`.
 - **CI-tested before the RC**: a release-workflow run before the candidate installed the wheel here and passed; the candidate itself has not been run.
 - **manually verified**: verified by hand; no CI job runs here.
 - **built, untested**: an artifact is built here, and nothing has been run on it.
@@ -56,7 +56,7 @@ publication" steps do, which builds a version-specific debug extension.
 |---|---|---|---|
 | Linux x86_64 | CI-tested ([E2](#e2-the-suite-on-a-source-build-on-linux-and-macos)) | CI-tested ([E2](#e2-the-suite-on-a-source-build-on-linux-and-macos)) | untested |
 | Linux aarch64 | untested | untested | untested |
-| macOS arm64 | CI-tested on tags ([E2](#e2-the-suite-on-a-source-build-on-linux-and-macos)) | CI-tested on tags ([E2](#e2-the-suite-on-a-source-build-on-linux-and-macos)) | untested |
+| macOS arm64 | CI-tested daily and on tags ([E2](#e2-the-suite-on-a-source-build-on-linux-and-macos)) | CI-tested daily and on tags ([E2](#e2-the-suite-on-a-source-build-on-linux-and-macos)) | untested |
 
 ## Other environments
 
@@ -93,8 +93,8 @@ was published. The Release-candidate record has the hashes and the counts.
 
 CI builds the extension from the checkout and runs the whole suite with
 CPython 3.13 and 3.14: on Linux x86_64 (`ubuntu-latest`) on every pull request
-and push to `main` (`ci.yml`), and on macOS arm64 (`macos-15`) on version tags
-and by hand (`macos.yml`). Until 2026-12-26 `ci.yml` ran both, and its push run
+and push to `main` (`ci.yml`), and on macOS arm64 (`macos-15`) once a day when
+`main` has new commits, on version tags and by hand (`macos.yml`). Until 2026-12-26 `ci.yml` ran both, and its push run
 for `e5ca1f0`,
 [49049465919](https://github.com/seqframe/seqframe/actions/runs/49049465919),
 passed on both. The `platform-skips` job fails when a test skips on macOS for a

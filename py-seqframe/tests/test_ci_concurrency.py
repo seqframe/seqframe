@@ -339,11 +339,15 @@ def test_ci_runs_only_on_push_and_pull_request():
     assert set(top_level_block(CI_YML, "on")) == {"push", "pull_request"}
 
 
-def test_macos_runs_only_on_version_tags_and_by_hand():
+def test_macos_runs_only_daily_on_version_tags_and_by_hand():
     # Not on pull requests or on pushes to main, where a missing macOS runner
     # failed the required gate. docs/reference/support.toml states this too.
     macos = (WORKFLOWS / "macos.yml").read_text(encoding="utf-8")
-    assert '\non:\n  push:\n    tags: ["v*"]\n  workflow_dispatch:\n\n' in macos
+    assert set(top_level_block(WORKFLOWS / "macos.yml", "on")) == {"push", "schedule", "workflow_dispatch"}
+    assert '\non:\n  push:\n    tags: ["v*"]\n  schedule:\n' in macos
+    # Once a day: a fixed minute and hour, every day.
+    [cron] = re.findall(r'^    - cron: "(.*)"$', macos, re.MULTILINE)
+    assert re.fullmatch(r"\d+ \d+ \* \* \*", cron)
     assert "macos-" not in "".join(line for line in CI_YML.read_text(encoding="utf-8").splitlines() if "runs-on:" in line)
 
 

@@ -1,7 +1,7 @@
 name: macOS
 
-# The suite on macOS, on a version tag and by hand, never on a pull request
-# or a push to main. ci.yml ran it on every pull request until 2026-12-26;
+# The suite on macOS: once a day on main when it has new commits, on a version
+# tag, and by hand, never on a pull request or a push to main. ci.yml ran it on every pull request until 2026-12-26;
 # GitHub often had no macOS runner within its 15-minute limit, and the
 # required ci-gate then failed for want of a machine
 # (docs/CI_CHANGE_AWARE.md, "macOS runs outside the gate").
@@ -12,20 +12,55 @@ name: macOS
 #
 #     gh workflow run macos.yml --ref BRANCH
 #
-# It runs too rarely for a cargo cache to survive between runs (GitHub
-# drops an entry unused for 7 days), so its jobs build from nothing and
-# leave the cache's quota to ci.yml.
+# Its jobs build from nothing: nobody waits for them, and a cargo cache here
+# would take from the quota ci.yml's pull requests need.
 
 on:
   push:
     tags: ["v*"]
+  schedule:
+    # 11:17 UTC, off the hour, when GitHub delays scheduled runs most. A
+    # scheduled run always takes main's latest commit.
+    - cron: "17 11 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  new-commits:
+    # The daily run stops here when this workflow already finished on main's
+    # latest commit, whatever started that run and whether it passed: a failure
+    # is re-run by hand, not every day. A cancelled run does not count, nor does
+    # one still queued or running, which may yet be cancelled. Asking for the
+    # commit rather than for the last 24 hours' merges loses none when GitHub
+    # delays or drops a scheduled run.
+    #
+    # Tags, manual runs and re-runs skip this job. The jobs below run unless it
+    # said `false`, so they also run when it failed. A re-run keeps the
+    # `schedule` event, and would find the next day's run, which stopped here.
+    if: github.event_name == 'schedule' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - name: Look for an earlier run on this commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          earlier="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/macos.yml/runs?head_sha=$GITHUB_SHA&per_page=100" \
+            --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\")] | length")"
+          if [ "$earlier" -eq 0 ]; then run=true; else run=false; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "$GITHUB_SHA: $earlier finished earlier run(s), run the suite: $run" | tee -a "$GITHUB_STEP_SUMMARY"
+
   linux:
+    needs: [new-commits]
+    if: ${{ !cancelled() && needs.new-commits.outputs.run != 'false' }}
     # The reference platform-skips compares with: the same suite on the same
     # commit and Python version. It is run here rather than read from
     # ci.yml's run of the commit, which may not exist (a branch without a
@@ -71,6 +106,8 @@ jobs:
           path: pytest-results.xml
 
   macos:
+    needs: [new-commits]
+    if: ${{ !cancelled() && needs.new-commits.outputs.run != 'false' }}
     # macOS is supported alongside Linux, and its file semantics differ:
     # extended ACLs, /dev/fd, F_FULLFSYNC, a new file taking its directory's
     # group. This job compiles and lints the macOS-only code, runs the Rust
@@ -154,15 +191,16 @@ jobs:
     # same Python version and with the same reason, or when its reason names
     # a Linux-only facility (#329). The peak-memory harness is Linux-only
     # too; it is deselected from both runs and has a job of its own in ci.yml.
-    needs: [linux, macos]
+    needs: [new-commits, linux, macos]
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.13", "3.14"]
     # It compares skips, so it runs even when a suite job failed (a test that
     # hit the per-test limit included, #456), as long as both reports were
-    # uploaded; a missing report fails its download.
-    if: ${{ !cancelled() }}
+    # uploaded; a missing report fails its download. It is skipped with them
+    # on a day without new commits.
+    if: ${{ !cancelled() && needs.new-commits.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

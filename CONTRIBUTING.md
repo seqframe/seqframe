@@ -39,7 +39,7 @@ uv run --no-sync python -c "import seqframe; print(seqframe.__version__)"
 
 ## Running the tests and checks
 
-Run the tests your change affects; CI runs everything on every pull request, on Linux and on Python 3.13 and 3.14. The macOS run is not part of it: a maintainer starts it by hand for a change that could behave differently there, and it runs on every version tag.
+Run the tests your change affects; CI runs everything on every pull request, on Linux and on Python 3.13 and 3.14. The macOS run is not part of it: it runs once a day when `main` has new commits and on every version tag, and a maintainer starts it by hand for a change that could behave differently there.
 
 ```bash
 pytest py-seqframe/tests/test_derive.py -v                 # one file

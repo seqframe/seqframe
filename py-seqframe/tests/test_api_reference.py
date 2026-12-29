@@ -798,7 +798,7 @@ def test_source_build_cells_are_ci_ymls_and_macos_ymls():
     # Not one status for both: a green pull request says nothing about macOS.
     tested = {(c["platform"], c["python"], c["status"]) for c in SUPPORT["cell"] if c["method"] == "source"}
     assert {t for t in tested if t[2].startswith("ci")} == {("linux-x86_64", v, "ci") for v in linux} | {
-        ("macos-arm64", v, "ci-tag") for v in macos
+        ("macos-arm64", v, "ci-daily") for v in macos
     }
 
 

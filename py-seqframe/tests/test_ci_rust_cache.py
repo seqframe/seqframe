@@ -193,8 +193,8 @@ def test_no_workflow_runs_in_the_base_context_for_a_fork(path):
 def test_the_workflows_a_tag_starts_build_without_a_cache(name):
     # A published wheel is built from a clean tree, never from a cache;
     # #443 evaluated a cache for the manylinux builds and left them without
-    # one (docs/CI_RELEASE.md). macos.yml runs too rarely for an entry to
-    # survive until its next run, and would only take ci.yml's quota.
+    # one (docs/CI_RELEASE.md). Nobody waits for macos.yml, and its
+    # entries would only take ci.yml's quota.
     text = (WORKFLOWS / name).read_text()
     assert "actions/cache" not in text
     assert "rust-cache" not in text and "sccache" not in text

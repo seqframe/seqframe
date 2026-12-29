@@ -60,7 +60,7 @@ PER_TEST_SECONDS = float(PYTEST_INI["faulthandler_timeout"])
 
 def test_the_workflows_parse_into_their_jobs():
     assert set(CI) == {"build-and-test", "memory-harness", "ci-gate", "ci-report"}
-    assert set(MACOS) == {"linux", "macos", "platform-skips"}
+    assert set(MACOS) == {"new-commits", "linux", "macos", "platform-skips"}
     assert set(RELEASE_PLATFORM) == {"wheels", "test"}
 
 
@@ -91,8 +91,18 @@ def test_a_hung_test_ends_long_before_its_job_does():
 
 
 def test_the_skip_comparison_runs_when_a_suite_job_failed():
-    assert MACOS["platform-skips"]["needs"] == "[linux, macos]"
-    assert MACOS["platform-skips"]["if"] == "${{ !cancelled() }}"
+    assert MACOS["platform-skips"]["needs"] == "[new-commits, linux, macos]"
+    assert MACOS["platform-skips"]["if"].startswith("${{ !cancelled() && ")
+
+
+def test_only_a_daily_run_without_new_commits_skips_the_macos_suite():
+    # new-commits is skipped on a tag, a manual run and a re-run, and has no
+    # output when it fails; `!cancelled()` and the comparison with 'false' run
+    # the suite in each case. test_ci_macos_daily.py runs the check itself.
+    assert MACOS["new-commits"]["if"] == "github.event_name == 'schedule' && github.run_attempt == '1'"
+    for job in ("linux", "macos", "platform-skips"):
+        assert "new-commits" in MACOS[job]["needs"]
+        assert MACOS[job]["if"] == "${{ !cancelled() && needs.new-commits.outputs.run != 'false' }}"
 
 
 def pytest_env() -> dict[str, str]:
