@@ -277,9 +277,11 @@ Both are read from what the measured processes use, not from the directory it
 is meant to be under: `store` from everything installed in the builds'
 environments, and `dataset_cache` from the prepared files. So an `envs` that is
 a mount or a link to another filesystem, or a library that uv only linked from
-its cache, counts as what it is. A value that could not be found out, or that is
-not the same for all of these files, is recorded as `null`, which never counts
-as alike.
+its cache, counts as what it is. Links to directories are followed as well, and
+one file or directory that cannot be looked at, such as the target of a broken
+link, makes the whole `store` unknown. A value that could not be found out, or
+that is not the same for all of these files, is recorded as `null`, which never
+counts as alike.
 
 Paths, mount points, devices, volume names and sizes are left out. They would
 identify the machine, and would not show that two stores behave alike.
@@ -302,8 +304,9 @@ RSS ratio in one interleaved run. Even there, on a filesystem like ZFS, two
 wheels have an extension file each, which can be cached to different degrees.
 The record also leaves out mount options (tmpfs's `huge=`, for one), and a
 stacked filesystem such as `overlay` names itself and not what is below it. Nor
-does it cover the Python interpreter, which uv keeps outside the store, or where
-a store keeps its generated datasets.
+does it cover what a process maps from outside the environment's `lib` (the
+Python interpreter, which uv keeps outside the store, and the system's
+libraries), or where a store keeps its generated datasets.
 
 Runs from before this was recorded (`ltseq-crossver-run/2`) are still read, and
 baselines saved from them still work. Their storage is unknown, so against

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import platform
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Iterable
@@ -140,17 +141,30 @@ def installed(environment: Path) -> list[Path]:
     """A path on each device that holds some of what is installed in an environment.
 
     Any part can be elsewhere: a store may link to its environments, and uv can
-    link to the files in its cache. This reads no file, so it caches no library.
+    link to the files in its cache. So this looks at whatever a path under the
+    environment's ``lib`` leads to, through links to directories too, and raises
+    an ``OSError`` if it cannot look at some of it. A path is followed once, by
+    its name without links, so links that lead back end. An inode number would
+    not do: a directory mounted twice has one, and can have different mounts in it.
+    This reads no file, so it caches no library.
     """
-
-    def refuse(error: OSError) -> None:
-        raise error
-
     places: dict[int, Path] = {}
-    for directory, directories, files in os.walk(environment / "lib", onerror=refuse):
-        for name in ("", *directories, *files):
-            path = Path(directory, name)
-            places.setdefault(path.stat().st_dev, path)
+    root = (environment / "lib").resolve(strict=True)
+    seen, waiting = {root}, [root]
+    while waiting:
+        path = waiting.pop()
+        status = path.stat()
+        places.setdefault(status.st_dev, path)
+        if not stat.S_ISDIR(status.st_mode):
+            continue
+        with os.scandir(path) as entries:
+            for entry in entries:
+                target = path / entry.name
+                if entry.is_symlink():
+                    target = target.resolve(strict=True)
+                if target not in seen:
+                    seen.add(target)
+                    waiting.append(target)
     return list(places.values())
 
 

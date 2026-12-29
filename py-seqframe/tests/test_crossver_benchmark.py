@@ -12,6 +12,7 @@ import base64
 import copy
 import dataclasses
 import hashlib
+import itertools
 import json
 import os
 import shutil
@@ -2176,14 +2177,22 @@ def test_two_runs_on_this_machine_are_comparable(execute):
 
 @pytest.fixture
 def elsewhere(tmp_path, monkeypatch):
-    """A directory that is on tmpfs, as far as the harness can tell. Everything else is on ext4."""
+    """A directory on a device of its own with tmpfs, as far as the harness can tell. Everything else is on ext4."""
     directory = tmp_path / "elsewhere"
     directory.mkdir()
+    real = Path.stat
 
-    def storage_at(path):
-        return {"filesystem": "tmpfs" if path.resolve(strict=True).is_relative_to(directory) else "ext4", "block_bytes": 4096}
+    def is_elsewhere(path):
+        return path.resolve(strict=True).is_relative_to(directory)
 
-    monkeypatch.setattr(host, "_storage_at", storage_at)
+    def stat(path, **options):
+        found = real(path, **options)
+        return os.stat_result([*found[:2], found.st_dev + 1, *found[3:]]) if is_elsewhere(path) else found
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(
+        host, "_storage_at", lambda path: {"filesystem": "tmpfs" if is_elsewhere(path) else "ext4", "block_bytes": 4096}
+    )
     return directory
 
 
@@ -2216,6 +2225,64 @@ def test_builds_installed_in_different_places_have_no_peak_ratio(execute, tmp_pa
     assert row["ratios"]["wall_s"]
 
 
+def test_a_dependency_elsewhere_below_a_linked_directory_leaves_no_peak_ratio(execute, tmp_path, elsewhere):
+    plain = execute[0]()
+    shared = tmp_path / "shared"  # On the store's device, so the link to it looks harmless.
+    shared.mkdir()
+    (elsewhere / "dependency.so").touch()
+    (shared / "dependency").symlink_to(elsewhere)
+    for label in "ab":
+        (tmp_path / "store" / "envs" / (label * 16) / "lib" / "site-packages").symlink_to(shared)
+    linked = execute[0]()
+    assert linked["host"]["storage"]["store"] == {"filesystem": None, "block_bytes": 4096}
+    for base in (plain, linked):
+        row = compare.compare(base, "a", linked, "b")["lanes"]["equivalent"][0]
+        assert (row["status"], row["ratios"]["peak_rss_bytes"]) == ("comparable", None)
+        assert row["ratios"]["wall_s"] and row["reasons"][0].startswith("no peak RSS ratio: store filesystem is not recorded")
+
+
+@pytest.mark.parametrize("last", ["linked-file", "linked-directory"])
+@pytest.mark.parametrize("way", list(itertools.product(("directory", "link"), repeat=3)), ids="-".join)
+def test_no_way_through_directories_hides_a_device(tmp_path, elsewhere, way, last):
+    """Every order of three directories and links to directories, each with a link back to the start."""
+    (elsewhere / "library.so").touch()
+    here = tmp_path / "lib"
+    here.mkdir()
+    for depth, kind in enumerate(way):
+        step = here / "step"
+        if kind == "link":
+            (tmp_path / f"target{depth}").mkdir()
+            step.symlink_to(tmp_path / f"target{depth}")
+        else:
+            step.mkdir()
+        (step / "back").symlink_to(tmp_path / "lib")
+        here = step
+    assert host.storage_of_environments([tmp_path])["filesystem"] == "ext4"
+    (here / "last").symlink_to(elsewhere / "library.so" if last == "linked-file" else elsewhere)
+    assert host.storage_of_environments([tmp_path])["filesystem"] is None
+
+
+@pytest.mark.parametrize("why", ["broken-link", "link-to-itself", "unreadable-directory"])
+def test_a_part_that_cannot_be_looked_at_leaves_the_storage_unknown(tmp_path, elsewhere, monkeypatch, why):
+    linked = tmp_path / "linked"
+    (linked / "part").mkdir(parents=True)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "package").symlink_to(linked)
+    assert host.storage_of_environments([tmp_path]) == {"filesystem": "ext4", "block_bytes": 4096}
+    if why == "unreadable-directory":  # Refused here, since root may read any.
+        scandir = os.scandir
+
+        def refuse(path):
+            if Path(path) == linked / "part":
+                raise PermissionError(path)
+            return scandir(path)
+
+        monkeypatch.setattr(host.os, "scandir", refuse)
+    else:
+        (linked / "odd").symlink_to(linked / ("absent" if why == "broken-link" else "odd"))
+    assert host.storage_of_environments([tmp_path]) == {"filesystem": None, "block_bytes": None}
+
+
 def test_the_dataset_cache_is_where_its_prepared_file_is(execute, tmp_path, elsewhere):
     cache = tmp_path / "cache"
     cache.mkdir()
@@ -2231,7 +2298,7 @@ def test_a_library_linked_from_another_device_is_looked_at(tmp_path):
     library.touch()
     assert len(host.installed(tmp_path)) == 1
     library.with_name("linked.so").symlink_to("/dev/null")  # A device file is on no disk.
-    assert tmp_path / "lib" / "package" / "linked.so" in host.installed(tmp_path)
+    assert Path("/dev/null") in host.installed(tmp_path)
     assert len(host.installed(tmp_path)) == 2
 
 
