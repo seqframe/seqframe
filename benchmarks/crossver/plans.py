@@ -31,6 +31,8 @@ CONCURRENT_SITES = ("sort_input",)
 ROW_PRESERVING = ("RepartitionExec", "CooperativeExec", "StableOrderExec", "SortPreservingMergeExec")
 # How the values of one metric's partitions combine. A gauge is a level, so its sum means nothing.
 COMBINED = {"count": sum, "time_ns": sum, "pruning": sum, "ratio": sum, "gauge": max, "custom": None}
+# The kinds whose values are a pair: a part and its total, or what was pruned and what was kept.
+PAIRS = ("ratio", "pruning")
 MEASURED = ("metrics", "rows_in", "active_partitions")
 
 _DATA_FILE = re.compile(r"/?(?:[^\s,\[\](){}'\"=/]+/)+[^\s,\[\](){}'\"=/]+\.(?:parquet|csv|arrow)")
@@ -118,8 +120,11 @@ def metric(node: dict[str, Any], name: str) -> int | None:
 
 
 def by_partition(node: dict[str, Any], name: str, part: int = 0) -> list[int] | None:
+    """One number of a metric in each partition, or ``None`` if the operator did not report it."""
     entry = (node["metrics"] or {}).get(name)
-    return [values[part] for values in entry["by_partition"].values()] if entry else None
+    if entry is None or part and entry["kind"] not in PAIRS:
+        return None
+    return [values[part] for values in entry["by_partition"].values()]
 
 
 def children(nodes: list[dict[str, Any]], index: int) -> list[int]:

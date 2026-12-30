@@ -224,6 +224,17 @@ def test_an_aggregation_says_how_it_was_split_and_how_far_each_stage_reduced(pat
     assert final["spill"] == {"spill_count": 0, "spilled_bytes": 0, "spilled_rows": 0}
 
 
+def test_a_metric_that_changed_its_kind_leaves_the_rows_to_the_input(path):
+    """An engine could count the reduction in another way; the skew then comes from what the input returned."""
+    execution = executed(path, totals)
+    partial = next(n for n in execution["nodes"] if n["details"].get("mode") == "Partial")
+    source = execution["nodes"][execution["nodes"].index(partial) + 1]
+    metric = partial["metrics"]["reduction_factor"]
+    metric.update(kind="count", by_partition={p: [part, None] for p, (part, _) in metric["by_partition"].items()})
+    stage = plans.aggregations(execution)[-1]
+    assert stage["rows_in_skew"] == plans._skew(plans.by_partition(source, "output_rows"))
+
+
 def test_a_skip_at_run_time_is_not_a_stage_the_planner_left_out(path):
     """Every key is its own group, so the partial stage finds nothing to reduce and stops trying."""
     n = 400_000
@@ -451,7 +462,20 @@ def test_another_wheel_or_other_data_cannot_be_paired(bench):
         bench.diagnose(run)
 
 
+def runs_with(**changed):
+    """The answer of a process whose environment is another one, though the lock and the wheel are the same."""
+    return lambda response: response["interpreter"].update(changed)
+
+
 UNPAIRED = {
+    "another Python": (runs_with(python="3.13.1"), "its Python is 3.13.1, the run's 3.13.0"),
+    "another implementation": (runs_with(implementation="PyPy"), "its implementation is PyPy, the run's CPython"),
+    "another dependency": (runs_with(dependencies={"pyarrow": "2"}), "its dependency pyarrow is 2, the run's 1"),
+    "a dependency more": (
+        runs_with(dependencies={"pyarrow": "1", "pandas": "3"}),
+        "its dependency pandas is 3, the run's not installed",
+    ),
+    "a dependency less": (runs_with(dependencies={}), "its dependency pyarrow is not installed, the run's 1"),
     "another adapter": (lambda response: response.update(adapter="other"), "its adapter is other"),
     "another layout": (lambda response: response["engine"].update(target_partitions=7), "its engine is"),
     "a failure": (lambda response: response.update(status="execution_failure", reason="it broke"), "it broke"),
@@ -467,6 +491,21 @@ def test_a_process_that_did_something_else_explains_nothing(bench, change):
         assert r["status"] == "unpaired"
         assert any(reason in why for why in r["reasons"])
         assert "executions" not in r and "timings" not in r
+
+
+def test_a_process_that_died_is_unpaired_for_that_reason_alone(bench):
+    """It says nothing of its interpreter, which is no evidence of another one."""
+    run = bench.run(SMALL[:1])
+
+    def die(script, request, response):
+        if script == "diagnose.py":
+            response.clear()
+            response.update(status="execution_failure", reason="the process ended with -9")
+
+    bench.answer = die
+    for r in bench.diagnose(run)["records"]:
+        assert (r["status"], "the process ended with -9" in r["reasons"][-1]) == ("unpaired", True)
+        assert not any("Python" in why or "dependency" in why for why in r["reasons"])
 
 
 @pytest.mark.parametrize("kind", ["plain", "captured"])
@@ -548,7 +587,90 @@ def scan_parent(value):
     return parent
 
 
+def timings(value, kind="plain", name="group_sum_10k"):
+    return record_of(value, "new", name)["timings"][kind]
+
+
+def grouped_metric(value, name):
+    """A metric of the partial stage, whose rows read are counted by its ``reduction_factor``."""
+    nodes = record_of(value, "new", "group_sum_10k")["executions"][0]["nodes"]
+    return next(n for n in nodes if n["details"].get("mode") == "Partial")["metrics"][name]
+
+
 EDITS = {
+    "a trial without its fingerprint": (
+        lambda v: record_of(v, "new", "group_sum_10k")["trial_fingerprints"].pop(0),
+        "it has 1 of trial_fingerprints, not one for each of the 2 trials",
+    ),
+    "a fingerprint of no trial": (
+        lambda v: record_of(v, "new", "group_sum_10k")["trial_fingerprints"].insert(0, "0" * 64),
+        "it has 3 of trial_fingerprints",
+    ),
+    **{
+        f"a {kind} trial without its {name}": (
+            lambda v, kind=kind, name=name: timings(v, kind)[name].pop(),
+            rf"it has 1 of timings.{kind}.{name}, not one for each of the 2 trials",
+        )
+        for kind in diagnostics.KINDS
+        for name in diagnostics.TIMES
+    },
+    "a shown plan's trial without its times": (
+        lambda v: [series.pop() for series in record_of(v, "old", "group_sum_10k")["timings"]["plain"].values()],
+        "it has 1 of timings.plain.plan_s, 1 of",
+    ),
+    "a file that claims fewer trials": (lambda v: v.update(trials=1), "not one for each of the 1 trials"),
+    **{
+        f"no {name}": (
+            lambda v, name=name: timings(v)[name].__setitem__(0, None),
+            rf"timings.plain.{name}\[0\] is None",
+        )
+        for name in ("plan_s", "execute_s", "wall_s", "cpu_s")
+    },
+    "a first output in some trials": (
+        lambda v: timings(v)["first_output_s"].__setitem__(0, None),
+        "only some of its trials have a first output",
+    ),
+    "a stream without a first output": (
+        lambda v: [timings(v, kind).update(first_output_s=[None, None]) for kind in diagnostics.KINDS],
+        "no first output, and its stream returned rows",
+    ),
+    "a scalar with a first output": (
+        lambda v: [timings(v, kind, "session_count_10k").update(first_output_s=[1e-9, 1e-9]) for kind in diagnostics.KINDS],
+        "nothing it ran is a stream",
+    ),
+    "a first output after the end": (
+        lambda v: timings(v)["first_output_s"].__setitem__(0, 1e6),
+        "plain trial 0 has a first output after its end",
+    ),
+    "times of different trials": (
+        lambda v: timings(v)["execute_s"].__setitem__(1, 1e6),
+        "the parts of plain trial 1 do not add up",
+    ),
+    "more results than trials": (
+        lambda v: record_of(v, "new", "group_sum_10k")["results"].update(plain=[d * 64 for d in "abc"]),
+        "its 2 plain trials have 3 different results",
+    ),
+    "a result twice": (
+        lambda v: record_of(v, "new", "group_sum_10k")["results"].update(captured=["a" * 64] * 2),
+        "results.captured repeats a value",
+    ),
+    "a ratio without its total": (
+        lambda v: grouped_metric(v, "reduction_factor")["by_partition"]["0"].__setitem__(1, None),
+        r"records\[\d+\].executions\[0\].nodes\[\d+\].metrics.reduction_factor.by_partition.0\[1\] is None",
+    ),
+    "a ratio without its combined total": (
+        lambda v: grouped_metric(v, "reduction_factor")["combined"].__setitem__(1, None),
+        r"metrics.reduction_factor.combined\[1\] is None",
+    ),
+    "a pruning count without what was kept": (
+        lambda v: scan(v)["metrics"]["row_groups_pruned_statistics"]["by_partition"]["0"].__setitem__(1, None),
+        r"metrics.row_groups_pruned_statistics.by_partition.0\[1\] is None",
+    ),
+    "a count with a second number": (
+        lambda v: scan(v)["metrics"]["output_rows"]["by_partition"]["0"].__setitem__(1, 7),
+        r"metrics.output_rows.by_partition.0\[1\] is 7, not null",
+    ),
+    "a kind there is not": (lambda v: scan(v)["metrics"]["output_rows"].update(kind="sum"), "metrics.output_rows.kind is 'sum'"),
     "another schema": (lambda v: v.update(schema="ltseq-crossver-diagnostics/0"), "have the schema"),
     "an unknown field": (lambda v: v.update(more=1), "more is not a field"),
     "a plan under its old fingerprint": (
@@ -615,6 +737,39 @@ def test_diagnostics_that_are_not_whole_are_refused(saved, change):
     edit(value)
     with pytest.raises(record.IncompatibleRun, match=reason):
         reread(value)
+
+
+@pytest.mark.parametrize("worthless", [None, -1, "x", [], {}, [None, None], True, 0.5], ids=repr)
+def test_no_value_in_a_saved_file_escapes_as_another_error(saved, worthless):
+    """Whatever a value is replaced by, the file is read or refused, and the command never ends in a traceback."""
+    value = copy.deepcopy(saved)
+    some = (("new", "group_sum_10k"), ("new", "session_count_10k"), ("old", "group_sum_10k"))
+    value["records"] = [record_of(value, *which) for which in some]
+
+    def places(part):
+        for key in list(part) if isinstance(part, dict) else range(len(part)):
+            yield part, key
+            if isinstance(part[key], dict | list):
+                yield from places(part[key])
+
+    refused = 0
+    for part, key in places(value):
+        kept, part[key] = part[key], worthless
+        try:
+            reread(value)
+        except record.IncompatibleRun:
+            refused += 1
+        part[key] = kept
+    assert refused > 100
+    assert reread(value)["records"]
+
+
+def test_a_malformed_metric_stops_the_command_with_its_place(saved, tmp_path, capsys):
+    value = copy.deepcopy(saved)
+    grouped_metric(value, "reduction_factor")["by_partition"]["0"][1] = None
+    (tmp_path / "diagnostics.json").write_text(json.dumps(value))
+    assert cli.main(["plans", str(tmp_path / "diagnostics.json"), "--base", "old", "--candidate", "new"]) == 2
+    assert "metrics.reduction_factor.by_partition.0[1] is None" in capsys.readouterr().err
 
 
 def test_a_run_is_no_diagnostics_and_the_other_way_round(saved, tmp_path):

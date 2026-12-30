@@ -103,6 +103,9 @@ What it does not show:
 - **`pattern_count` took [1.087 and 1.076 times](executed/diff-branch.md) as long on the branch** as on `main` at
   1,000,000 rows, in the equivalent and the defaults lane, against 0.979 and 1.008 for the same build twice. The cause is not established.
 - The capture is newer than `main` and `v0.1.0`, so their direct readers and metrics are not known.
+- **The diagnostics were taken before `diagnose` compared the interpreter with the run's**, here and in `executed-public`. The run
+  records Python 3.13.18, numpy 2.4.4 and pyarrow 26.0.1 for all four builds. The observed processes ran the same wheels with the same
+  lock on the same host minutes later, but which Python and packages they had was not kept, so it cannot be checked now.
 
 ```bash
 python benchmarks/crossver/cli.py run --subject main=commit:857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2 \

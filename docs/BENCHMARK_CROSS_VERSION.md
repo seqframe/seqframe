@@ -278,13 +278,16 @@ therefore still be read, compared and replayed, but not diagnosed after the
 suite or the machine changed; measure it again for that.
 
 One process per subject, lane and workload then does what the run's did, with
-the run's pin, warm-ups and trials. Each record has one of these statuses:
+the run's pin, warm-ups and trials. It also says which Python and which
+dependencies it ran with, and these are held to those the run recorded: the store
+uses an environment again without looking into it, and one that is made
+again from the same lock can get another patch release of Python. Each record has one of these statuses:
 
 | Status | Meaning |
 |---|---|
 | `captured` | The plans and direct readers that ran, with their metrics |
 | `planned` | Only the plan the build shows for the query. The build cannot say what it executed |
-| `unpaired` | The process used another adapter, contract or layout than the run's, failed, or gave a result with another verdict in either kind of trial. It explains nothing, so nothing else of it is kept |
+| `unpaired` | The process used another adapter, contract, layout, Python or dependency than the run's, failed, or gave a result with another verdict in either kind of trial. It explains nothing, so nothing else of it is kept |
 | `unavailable` | Nothing could be had, with the reason |
 
 **What observing costs.** Every trial runs twice, with and without the capture, in alternating order.
@@ -334,6 +337,9 @@ release that prints an operator differently changes it too: the diff names both 
 Reading the file computes again what follows from the rest of it, and refuses a file where that
 does not match: the fingerprints, each metric's total over its partitions, each operator's rows in and
 active partitions, `parallelism`, `aggregations`, `missing`, and the two ratios of the timings.
+It also refuses a file that does not have one time of each kind and one fingerprint for each of its `trials`, since
+a trial left out could be the one that ran another plan, and a metric whose numbers are not those of its kind: a
+`ratio` or a `pruning` count has two, every other kind has one and `null`.
 What was observed, such as one partition's count, cannot be checked this way: like `run.json`, the file is not sealed.
 
 ### Aggregations

@@ -22,6 +22,7 @@ import datetime
 import difflib
 import hashlib
 import json
+import math
 from collections import Counter
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -32,6 +33,7 @@ from . import compare, host, plans, runner
 from .output import keep
 from .record import (
     AMOUNT,
+    COUNT,
     CPUS,
     DIGEST,
     ENGINE,
@@ -39,9 +41,12 @@ from .record import (
     FLAG,
     INDEX,
     LANES,
+    NULL,
     OBJECT_ID,
+    POSITIVE,
     TEXT,
     VALID,
+    Check,
     IncompatibleRun,
     Run,
     _by,
@@ -72,20 +77,24 @@ class Unpairable(IncompatibleRun):
 
 # --- The definition -----------------------------------------------------------
 
-NUMBERS = _list(_maybe(AMOUNT))
 
+def _metric(kind: str) -> Check:
+    """A metric, whose pairs have a second number if its kind has one and ``null`` if not."""
+    second = INDEX if kind in plans.PAIRS else NULL
 
-def _counted(value: Any, path: str) -> Iterator[str]:
-    """A metric's number, and the second one that only some kinds have."""
-    if not isinstance(value, list) or len(value) != 2:
-        yield f"{path} is not a pair of numbers"
-        return
-    yield from INDEX(value[0], f"{path}[0]")
-    yield from _maybe(INDEX)(value[1], f"{path}[1]")
+    def pair(value: Any, path: str) -> Iterator[str]:
+        if not isinstance(value, list) or len(value) != 2:
+            yield f"{path} is not a pair"
+            return
+        yield from INDEX(value[0], f"{path}[0]")
+        yield from second(value[1], f"{path}[1]")
+
+    combined = NULL if plans.COMBINED[kind] is None else pair
+    return _fields({"kind": TEXT, "by_partition": _map(pair), "combined": combined})
 
 
 KEYS = _list(_fields({"expr": TEXT, "descending": _maybe(FLAG), "nulls_first": _maybe(FLAG)}), empty=True)
-METRIC = _fields({"kind": _one_of(*plans.COMBINED), "by_partition": _map(_counted), "combined": _maybe(_counted)})
+METRIC = _by("kind", {kind: _metric(kind) for kind in plans.COMBINED})
 NODE = _fields(
     {
         **dict.fromkeys(("name", "display", "partitioning"), TEXT),
@@ -128,7 +137,14 @@ KEY = {
     "commit": _maybe(OBJECT_ID),
     "dataset_sha256": DIGEST,
 }
-SERIES = _fields(dict.fromkeys(TIMES, NUMBERS))
+# As a run's samples: only a first output can be missing. ``_trial_problems`` says when.
+SERIES = _fields(
+    {
+        **dict.fromkeys(("plan_s", "execute_s", "cpu_s"), _list(AMOUNT)),
+        "wall_s": _list(POSITIVE),
+        "first_output_s": _list(_maybe(POSITIVE)),
+    }
+)
 PAIRED = {
     **KEY,
     "status": TEXT,
@@ -137,7 +153,7 @@ PAIRED = {
     # What was asked for: the plan's pin, or the build's own default.
     "engine": ENGINE,
     # The digests of the results of each kind of trial, all judged by the reference as the run's were.
-    "results": _fields({"plain": _list(DIGEST), "captured": _maybe(_list(DIGEST))}),
+    "results": _fields({"plain": _list(DIGEST, unique=True), "captured": _maybe(_list(DIGEST, unique=True))}),
     "same_digests_as_run": FLAG,
     "timings": _fields({"plain": SERIES, "captured": _maybe(SERIES)}),
     # Medians of wall time: the run's own trials, and each kind of trial here over what it is read against.
@@ -175,8 +191,8 @@ DIAGNOSTICS = _fields(
         "run_sha256": DIGEST,
         "suite_sha256": DIGEST,
         "collector_sha256": DIGEST,
-        "warmups": INDEX,
-        "trials": INDEX,
+        "warmups": COUNT,
+        "trials": COUNT,
         "cpus": CPUS,
         "records": _list(RECORD),
     }
@@ -224,14 +240,45 @@ def _derived(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) -> 
     }
 
 
-def _record_problems(r: dict[str, Any]) -> Iterator[str]:
+def _trial_problems(r: dict[str, Any], trials: int) -> Iterator[str]:
+    """Why a record does not have what each of its trials left, once.
+
+    A short series would hide the trials it lacks: with one fingerprint left of
+    five, a plan that changed between trials reads as a stable one.
+    """
+    series = {
+        f"timings.{kind}.{name}": values for kind in KINDS if r["timings"][kind] for name, values in r["timings"][kind].items()
+    }
+    if r["status"] == CAPTURED:
+        series["trial_fingerprints"] = r["trial_fingerprints"]
+    if other := [f"{len(values)} of {name}" for name, values in series.items() if len(values) != trials]:
+        yield f"it has {', '.join(other)}, not one for each of the {trials} trials"
+        return
+    for kind in KINDS:
+        if len(r["results"][kind] or ()) > trials:
+            yield f"its {trials} {kind} trials have {len(r['results'][kind])} different results"
+    firsts = [first for name, values in series.items() if name.endswith(".first_output_s") for first in values]
+    # They answered one question, so either all of them had a first batch or none did.
+    if None in firsts and any(first is not None for first in firsts):
+        yield "only some of its trials have a first output"
+    for kind in KINDS:
+        times = r["timings"][kind]
+        for trial in range(trials) if times else ():
+            wall, first = times["wall_s"][trial], times["first_output_s"][trial]
+            if not math.isclose(times["plan_s"][trial] + times["execute_s"][trial], wall, rel_tol=1e-6):
+                yield f"the parts of {kind} trial {trial} do not add up to its wall time"
+            if first is not None and first > wall:
+                yield f"{kind} trial {trial} has a first output after its end"
+
+
+def _record_problems(r: dict[str, Any], trials: int) -> Iterator[str]:
     """What a record states and its own measurements do not give."""
     if r["status"] in (CAPTURED, PLANNED):
         if any((r[part]["captured"] is None) == (r["status"] == CAPTURED) for part in ("results", "timings")):
             yield f"its captured trials do not fit a {r['status']} record"
             return
-        if any(None in series["wall_s"] for series in r["timings"].values() if series):
-            yield "a trial has no wall time"
+        if problems := list(_trial_problems(r, trials)):
+            yield from problems
             return
         overhead = _overhead(r["timings"], r["run_wall_s"])
         yield from (f"its {name} does not follow from its timings" for name in overhead if r[name] != overhead[name])
@@ -248,6 +295,12 @@ def _record_problems(r: dict[str, Any]) -> Iterator[str]:
             yield "it holds nothing that ran"
         derived = json.loads(json.dumps(_derived(r["executions"], r["routes"])))
         yield from (f"its {name} does not follow from its plans" for name in derived if r[name] != derived[name])
+        stream = next((e["nodes"] for e in r["executions"] if e["site"] == "arrow_stream"), None)
+        first = r["timings"]["captured"]["first_output_s"][-1]
+        if first is not None and stream is None:
+            yield "its trials have a first output, and nothing it ran is a stream"
+        elif first is None and stream and plans.rows_out(stream, 0):
+            yield "its trials have no first output, and its stream returned rows"
         if r["trial_fingerprints"][-1] != r["fingerprint"]:
             yield "its fingerprint is not its last trial's"
     elif r["status"] == PLANNED and r["text_fingerprint"] != plans.text_fingerprint(r["physical_plan"]):
@@ -270,7 +323,7 @@ class Diagnostics:
         self._records: dict[tuple[str, str, str], dict[str, Any]] = {}
         for r in value["records"] if not problems else ():
             key = r["subject"], r["lane"], r["workload"]
-            problems += [f"{', '.join(key)}: {why}" for why in _record_problems(r)]
+            problems += [f"{', '.join(key)}: {why}" for why in _record_problems(r, value["trials"])]
             problems += [f"{', '.join(key)} is there twice"] if key in self._records else []
             self._records[key] = r
         if problems:
@@ -322,8 +375,18 @@ def _series(trials: list[dict[str, Any]]) -> dict[str, list[Any]]:
     return {name: [t[name] for t in trials] for name in TIMES}
 
 
-def _pairing(o: dict[str, Any], mine: list[dict[str, Any]]) -> list[str]:
-    """Why an observed process did not do what the run's processes did.
+def _runtime(interpreter: dict[str, Any]) -> dict[str, str]:
+    """What a process ran with, one entry for each thing that can change on its own."""
+    installed = {f"dependency {name}": version for name, version in interpreter["dependencies"].items()}
+    return {"Python": interpreter["python"], "implementation": interpreter["implementation"], **installed}
+
+
+def _pairing(o: dict[str, Any], mine: list[dict[str, Any]], interpreter: dict[str, Any]) -> list[str]:
+    """Why an observed process did not do what the run's processes did, with the ``interpreter`` they had.
+
+    The lock being the same does not settle the last: an environment is used
+    again as it is, whatever was installed into it since, and one that is made
+    again can get another patch release of Python.
 
     Both kinds of its trials are judged: a time next to a wrong result is no
     measure of what the capture costs.
@@ -334,6 +397,13 @@ def _pairing(o: dict[str, Any], mine: list[dict[str, Any]]) -> list[str]:
         for name in ("adapter", "contract", "engine")
         if o.get(name) != then.get(name)
     ]
+    if "interpreter" in o:  # A process that died could not say, and its failure is the reason then.
+        now, before = _runtime(o["interpreter"]), _runtime(interpreter)
+        found += [
+            f"its {name} is {now.get(name, 'not installed')}, the run's {before.get(name, 'not installed')}"
+            for name in sorted(now.keys() | before.keys())
+            if now.get(name) != before.get(name)
+        ]
     sides = {f"its {kind} trials are": j for kind, j in o["judged"].items()} if "judged" in o else {"it is": o}
     for what, side in sides.items():
         if side["status"] != then["status"]:
@@ -458,10 +528,11 @@ def collect(
                     pending.append((len(records), observed, mine, [str(source), str(source.resolve())]))
                     records.append(key)
                 else:
-                    records.append({**key, "status": UNPAIRED, "reasons": _pairing(answer, mine)})
+                    reasons = _pairing(answer, mine, run.subject(label)["interpreter"])
+                    records.append({**key, "status": UNPAIRED, "reasons": reasons})
     runner.validate(session, reference, files, [j for _, observed, _, _ in pending for j in observed["judged"].values()])
     for index, observed, mine, inputs in pending:
-        if reasons := _pairing(observed, mine):
+        if reasons := _pairing(observed, mine, run.subject(records[index]["subject"])["interpreter"]):
             records[index] |= {"status": UNPAIRED, "reasons": reasons}
         else:
             records[index] |= _observed(observed, mine, inputs, session.scrub)
