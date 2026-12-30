@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import os
 import platform
+import re
+import stat
 import subprocess
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +70,110 @@ def _first_line(path: str) -> str | None:
         return Path(path).read_text().split("\n")[0]
     except OSError:
         return None
+
+
+def _mounted_type(mount: bytes, mountinfo: bytes) -> str | None:
+    """The filesystem type in the one record of a mount ID, or None unless that record is whole.
+
+    The kernel ends a record with a newline and separates its fields with one
+    space. It escapes those two in a name, but no other character that Python
+    takes for the end of a line or for white space.
+    """
+    records = [line for line in mountinfo.split(b"\n") if line.split(b" ")[0] == mount]
+    # ID, parent, device, root, mount point, options, any number of optional fields, "-", type, source, options.
+    whole = rb"\d+ \d+ \d+:\d+ [^ ]+ /[^ ]* [^ ]+(?: [^ ]+)*? - ([\w.-]+) .+"
+    entry = re.fullmatch(whole, records[0]) if len(records) == 1 else None
+    return entry[1].decode() if entry else None
+
+
+def _linux_filesystem(path: Path) -> str | None:
+    """The type of the mount that holds a path. The kernel names the mount, so one that hides another is no matter."""
+    handle = os.open(path, os.O_PATH)
+    try:
+        opened = Path(f"/proc/self/fdinfo/{handle}").read_bytes()
+        mount = re.search(rb"^mnt_id:\s*(\d+)$", opened, re.MULTILINE)
+        return _mounted_type(mount[1], Path("/proc/self/mountinfo").read_bytes()) if mount else None
+    finally:
+        os.close(handle)
+
+
+def _darwin_filesystem(path: Path, mounts: str) -> str | None:
+    """The type of the volume that holds a path, by device: firmlinks hide the volume from the path itself."""
+    device = path.stat().st_dev
+    for line in mounts.splitlines():
+        if entry := re.fullmatch(r".+? on (/.*) \((\w+)(?:, [^()]*)?\)", line):
+            try:
+                if os.stat(entry[1]).st_dev == device:
+                    return entry[2]
+            except OSError:
+                continue  # A mount this user may not look at.
+    return None
+
+
+def _storage_at(path: Path) -> dict[str, Any]:
+    filesystem = block_bytes = None
+    try:
+        path = path.resolve(strict=True)
+        block_bytes = os.statvfs(path).f_bsize or None
+        if sys.platform == "darwin":
+            done = subprocess.run(["/sbin/mount"], capture_output=True, text=True, errors="replace", check=False)
+            filesystem = _darwin_filesystem(path, done.stdout)
+        else:
+            filesystem = _linux_filesystem(path)
+    except OSError:
+        pass  # Not known, which a comparison says.
+    return {"filesystem": filesystem, "block_bytes": block_bytes}
+
+
+def storage(paths: Iterable[Path]) -> dict[str, Any]:
+    """What of the storage of some files can change a peak RSS, and nothing that names it.
+
+    A value is None if it is not known for one of them, or not the same for all.
+    No path, mount point, device, volume name or size: they would identify the
+    machine, and equal ones would not show that two stores behave alike.
+    """
+    found = [_storage_at(path) for path in paths]
+    values = {name: {each[name] for each in found} for name in ("filesystem", "block_bytes")}
+    return {name: value.pop() if len(value) == 1 else None for name, value in values.items()}
+
+
+def installed(environment: Path) -> list[Path]:
+    """A path on each device that holds some of what is installed in an environment.
+
+    Any part can be elsewhere: a store may link to its environments, and uv can
+    link to the files in its cache. So this looks at whatever a path under the
+    environment's ``lib`` leads to, through links to directories too, and raises
+    an ``OSError`` if it cannot look at some of it. A path is followed once, by
+    its name without links, so links that lead back end. An inode number would
+    not do: a directory mounted twice has one, and can have different mounts in it.
+    This reads no file, so it caches no library.
+    """
+    places: dict[int, Path] = {}
+    root = (environment / "lib").resolve(strict=True)
+    seen, waiting = {root}, [root]
+    while waiting:
+        path = waiting.pop()
+        status = path.stat()
+        places.setdefault(status.st_dev, path)
+        if not stat.S_ISDIR(status.st_mode):
+            continue
+        with os.scandir(path) as entries:
+            for entry in entries:
+                target = path / entry.name
+                if entry.is_symlink():
+                    target = target.resolve(strict=True)
+                if target not in seen:
+                    seen.add(target)
+                    waiting.append(target)
+    return list(places.values())
+
+
+def storage_of_environments(environments: Iterable[Path]) -> dict[str, Any]:
+    """The storage of the libraries that measured processes map, if it is one for all of them."""
+    try:
+        return storage([path for environment in environments for path in installed(environment)])
+    except OSError:
+        return storage([])  # Some of it cannot be looked at.
 
 
 def describe(cpus: list[int] | None) -> dict[str, Any]:

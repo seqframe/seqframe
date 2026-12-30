@@ -292,7 +292,16 @@ def execute(
         by_label = {s["label"]: s for s in subjects}
         observations: list[dict[str, Any]] = []
 
-        machine = host.describe(plan["cpus"])
+        machine = {
+            **host.describe(plan["cpus"]),
+            "storage": {
+                # Of what a run uses there, and not of the directory it is under, which can link or mount it from elsewhere.
+                "store": host.storage_of_environments(python.parent.parent for python in pythons.values()),
+                "dataset_cache": host.storage(files[name] for name in preparation) if preparation else None,
+            },
+        }
+        if pythons and None in machine["storage"]["store"].values():
+            log("the builds are not known to be installed on one kind of storage; they will get no peak RSS ratio")
 
         def record() -> dict[str, Any]:
             run = {

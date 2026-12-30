@@ -666,6 +666,19 @@ def test_a_run_of_another_suite_lock_or_machine_is_refused_with_the_reason(bench
     assert "diagnose.py" not in bench.scripts
 
 
+def test_storage_does_not_keep_a_run_from_being_diagnosed(bench):
+    """It moves the peak RSS alone (#616), which diagnostics do not hold, and an older run did not record it."""
+    run = bench.run(SMALL[:1])
+    assert "storage" in run["host"]
+    elsewhere, older = json.loads(run.data), json.loads(run.data)
+    elsewhere["host"]["storage"]["store"] = {"filesystem": "another", "block_bytes": 1}
+    older["schema"] = record.WITHOUT_STORAGE
+    del older["host"]["storage"]
+    for saved in (elsewhere, older):
+        found = bench.diagnose(record.Run(json.dumps(saved).encode()))
+        assert {r["status"] for r in found["records"]} <= {"captured", "planned"}
+
+
 def test_another_wheel_or_other_data_cannot_be_paired(bench):
     run = bench.run(SMALL[:1])
     changed = json.loads(run.data)

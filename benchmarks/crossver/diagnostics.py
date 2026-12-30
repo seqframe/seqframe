@@ -371,12 +371,16 @@ def read(path: Path) -> Diagnostics:
 
 
 def require_pairable(session: runner.Session, run: Run) -> None:
-    """Refuse a run whose suite, locked dependencies or machine are not the ones here, before anything is built."""
+    """Refuse a run whose suite, locked dependencies or machine are not the ones here, before anything is built.
+
+    Storage is not compared, as in ``compare.environment``: it moves the peak
+    RSS alone, which diagnostics do not hold.
+    """
     machine = host.describe(run["plan"]["cpus"])
     here = {
         "the suite and the harness files it runs with": (session.suite_sha256, run["suite"]["sha256"]),
         "the locked dependencies": (sha256_file(session.requirements), run["requirements_sha256"]),
-        **{f"host.{name}": (machine.get(name), run["host"][name]) for name in run["host"]},
+        **{f"host.{name}": (machine.get(name), run["host"][name]) for name in run["host"] if name != "storage"},
     }
     if differing := [name for name, (now, then) in here.items() if now != then]:
         raise Unpairable(

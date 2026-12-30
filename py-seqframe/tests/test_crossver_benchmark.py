@@ -12,8 +12,10 @@ import base64
 import copy
 import dataclasses
 import hashlib
+import itertools
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -1231,6 +1233,7 @@ def run():
             "memory_bytes": 1,
             "os": "os",
             "kernel": "k",
+            "storage": {"store": {"filesystem": "ext4", "block_bytes": 4096}, "dataset_cache": None},
         },
         "plan": {
             "lanes": list(record.LANES),
@@ -1448,6 +1451,7 @@ def use_catalog(run):
     run["suite"]["datasets"]["d"] = {**described, "sources": [source], "row_order_digest": "6" * 64}
     how = {"offline": True, "from_prepared_cache": True, "obtained": None, "sources_checked": ["january"]}
     run["preparation"]["d"] = {**how, "tool_timing_s": None, "total_s": 0.1}
+    run["host"]["storage"]["dataset_cache"] = {"filesystem": "xfs", "block_bytes": 4096}
     return dataset, pin
 
 
@@ -1459,6 +1463,79 @@ def test_a_diff_names_the_catalogs_data(run):
     for part in (dataset.commit[:12], dataset.manifest_digest[:16], "small/original", "v0.2.0", "1" * 16, "5" * 16):
         assert part in text
     assert compare.flatten(read(run))["records"][0]["dataset_provenance"] == diff["datasets"]["d"]
+
+
+def separately(run, change=lambda run: None):
+    """Another run of the same, with a change; the row and the report that compare the two."""
+    other = {**copy.deepcopy(run), "started": "2026-12-25T00:00:00+00:00"}
+    change(other)
+    diff = diff_of(run, other)
+    return diff["lanes"]["equivalent"][0], compare.render(diff)
+
+
+def without_storage(run):
+    """As a run was recorded before the storage was."""
+    run["schema"] = record.WITHOUT_STORAGE
+    del run["host"]["storage"]
+
+
+@pytest.mark.parametrize(
+    "change, reasons",
+    [
+        (lambda r: None, []),
+        (lambda r: r["host"]["storage"]["store"].update(filesystem="tmpfs"), ["store filesystem differs: ext4 against tmpfs"]),
+        (lambda r: r["host"]["storage"]["store"].update(block_bytes=1024), ["store block_bytes differs: 4096 against 1024"]),
+        (lambda r: r["host"]["storage"]["store"].update(filesystem=None), ["store filesystem is not recorded for the candidate"]),
+        (without_storage, [f"store {name} is not recorded for the candidate" for name in ("block_bytes", "filesystem")]),
+    ],
+    ids=["same", "filesystem", "block-size", "unknown", "before-it-was-recorded"],
+)
+def test_only_the_peak_ratio_needs_stores_known_to_be_alike(run, change, reasons):
+    row, text = separately(run, change)
+    assert row["status"] == "comparable"
+    assert row["reasons"] == [f"no peak RSS ratio: {reason}" for reason in reasons]
+    peak = None if reasons else 1
+    assert row["ratios"] == {m: {"plan_s": None, "peak_rss_bytes": peak}.get(m, pytest.approx(0.5)) for m in record.METRICS}
+    # Both peaks stay in the diff, and a ratio of separate runs never stands without its caveat.
+    assert row["base"]["metrics"]["peak_rss_bytes"] and row["candidate"]["metrics"]["peak_rss_bytes"]
+    assert "confirm a peak RSS ratio in one interleaved run" in text
+    assert all(reason in text for reason in reasons)
+
+
+def test_what_neither_run_knows_of_its_store_is_not_alike(run):
+    without_storage(run)
+    row, _ = separately(run)
+    assert row["ratios"]["peak_rss_bytes"] is None
+    assert row["reasons"] == [f"no peak RSS ratio: store {name} is not recorded for both" for name in ("block_bytes", "filesystem")]
+    # Within one run both builds are in one store, whatever it is.
+    diff = diff_of(run)
+    assert diff["lanes"]["equivalent"][0]["ratios"]["peak_rss_bytes"] == 1
+    assert "confirm a peak RSS ratio" not in compare.render(diff)
+
+
+@pytest.mark.parametrize(
+    "cache, why",
+    [("xfs", None), ("nfs4", "differs: xfs against nfs4"), (None, "is not recorded for the candidate")],
+    ids=["same", "different", "unknown"],
+)
+def test_another_dataset_cache_qualifies_the_peak_ratio(run, cache, why):
+    use_catalog(run)
+    row, _ = separately(run, lambda r: r["host"]["storage"]["dataset_cache"].update(filesystem=cache))
+    assert row["ratios"]["peak_rss_bytes"] == 1
+    assumed = "the peak RSS ratio assumes that no build maps its input: dataset_cache filesystem"
+    assert row["reasons"] == ([f"{assumed} {why}"] if why else [])
+
+
+def test_a_run_says_its_storage_as_its_version_does(run):
+    storage = run["host"].pop("storage")
+    with pytest.raises(record.IncompatibleRun, match="host.storage is missing"):
+        read(run)
+    run["host"]["storage"] = {**storage, "dataset_cache": storage["store"]}
+    with pytest.raises(record.IncompatibleRun, match="dataset_cache does not agree"):
+        read(run)
+    run["host"]["storage"], run["schema"] = storage, record.WITHOUT_STORAGE
+    with pytest.raises(record.IncompatibleRun, match="not a field of"):
+        read(run)
 
 
 def test_data_no_compared_workload_read_is_no_mismatch(run):
@@ -2033,7 +2110,13 @@ def execute(run, tmp_path, monkeypatch):
     ran = {"adapter": workload.adapters[0].name, "contract": workload.contract}
     calls = []
 
-    def start(answer=lambda response: None, frame=lambda subject: None, reference_error=None, log=lambda message: None):
+    def install(store, wheel_sha256, requirements):
+        root = store.root / "envs" / (wheel_sha256 or "reference")[:16]
+        (root / "lib").mkdir(parents=True, exist_ok=True)
+        (root / "lib" / "library.so").touch()
+        return root / "bin" / "python"
+
+    def start(answer=lambda response: None, frame=lambda subject: None, reference_error=None, log=lambda message: None, cache=None):
         def call(self, python, script, request):
             calls.append(script)
             if script == "reference.py":
@@ -2048,8 +2131,12 @@ def execute(run, tmp_path, monkeypatch):
             return response
 
         monkeypatch.setattr(runner, "load_suite", lambda *args: suite)
-        monkeypatch.setattr(runner, "environment", lambda *args: Path("python"))
-        monkeypatch.setattr(runner, "prepare", lambda *args: ({"d": data}, {"d": described}, {}))
+        monkeypatch.setattr(runner, "environment", install)
+        prepared = {"d": described}, {}
+        if cache:  # The catalog's data, in a cache of its own.
+            use_catalog(run)
+            prepared = {"d": {**run["suite"]["datasets"]["d"], "sha256": described["sha256"]}}, run["preparation"]
+        monkeypatch.setattr(runner, "prepare", lambda *args: ({"d": data}, *prepared))
         monkeypatch.setattr(runner.Session, "call", call)
         measured = [{**make_subject(label, digest), "files": {}} for label, digest in (("a", "a"), ("b", "b"))]
         for subject in measured:
@@ -2058,7 +2145,7 @@ def execute(run, tmp_path, monkeypatch):
         plan = {**run["plan"], "workloads": [workload.name]}
         store = subjects.Store(tmp_path / "store")
         with closing(runner.Session("foundation", store, tmp_path / "repo", 9)) as session:
-            return runner.execute(session, measured, plan, log)
+            return runner.execute(session, measured, plan, log, runner.DataOptions(cache=cache or tmp_path / "unused"))
 
     return start, calls, tmp_path / "store" / "refused"
 
@@ -2079,8 +2166,140 @@ def test_two_runs_on_this_machine_are_comparable(execute):
     second = read({**json.loads(execute[0]().data), "started": "2027-01-01T00:00:00+00:00"})
     assert first.sha256 != second.sha256
     assert None not in first["host"].values()
+    storage = first["host"]["storage"]
+    assert storage["dataset_cache"] is None  # It read nothing from the catalog.
+    # A type and a size, and so neither a path nor a device.
+    assert set(storage["store"]) == {"filesystem", "block_bytes"}
+    assert "/" not in storage["store"]["filesystem"] and storage["store"]["block_bytes"] > 0
     row = compare.compare(first, "a", second, "b")["lanes"]["equivalent"][0]
     assert (row["status"], row["reasons"]) == ("comparable", [])
+
+
+@pytest.fixture
+def elsewhere(tmp_path, monkeypatch):
+    """A directory on a device of its own with tmpfs, as far as the harness can tell. Everything else is on ext4."""
+    directory = tmp_path / "elsewhere"
+    directory.mkdir()
+    real = Path.stat
+
+    def is_elsewhere(path):
+        return path.resolve(strict=True).is_relative_to(directory)
+
+    def stat(path, **options):
+        found = real(path, **options)
+        return os.stat_result([*found[:2], found.st_dev + 1, *found[3:]]) if is_elsewhere(path) else found
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(
+        host, "_storage_at", lambda path: {"filesystem": "tmpfs" if is_elsewhere(path) else "ext4", "block_bytes": 4096}
+    )
+    return directory
+
+
+def test_a_store_is_where_its_environments_are(execute, tmp_path, elsewhere):
+    plain = execute[0]()
+    envs = tmp_path / "store" / "envs"
+    shutil.rmtree(envs)
+    envs.symlink_to(elsewhere)
+    linked = execute[0]()
+    assert [r["host"]["storage"]["store"]["filesystem"] for r in (plain, linked)] == ["ext4", "tmpfs"]
+    row = compare.compare(plain, "a", linked, "b")["lanes"]["equivalent"][0]
+    assert (row["status"], row["ratios"]["peak_rss_bytes"]) == ("comparable", None)
+    assert row["reasons"] == ["no peak RSS ratio: store filesystem differs: ext4 against tmpfs"]
+    # Both builds of either run are in one place.
+    row = compare.compare(linked, "a", linked, "b")["lanes"]["equivalent"][0]
+    assert row["ratios"]["peak_rss_bytes"] and row["reasons"] == []
+
+
+def test_builds_installed_in_different_places_have_no_peak_ratio(execute, tmp_path, elsewhere):
+    envs = tmp_path / "store" / "envs"
+    envs.mkdir(parents=True)
+    (envs / ("b" * 16)).symlink_to(elsewhere)
+    said = []
+    run = execute[0](log=said.append)
+    assert run["host"]["storage"]["store"] == {"filesystem": None, "block_bytes": 4096}
+    assert any("no peak RSS ratio" in message for message in said)
+    row = compare.compare(run, "a", run, "b")["lanes"]["equivalent"][0]
+    assert (row["status"], row["ratios"]["peak_rss_bytes"]) == ("comparable", None)
+    assert row["reasons"] == ["no peak RSS ratio: store filesystem is not recorded for both"]
+    assert row["ratios"]["wall_s"]
+
+
+def test_a_dependency_elsewhere_below_a_linked_directory_leaves_no_peak_ratio(execute, tmp_path, elsewhere):
+    plain = execute[0]()
+    shared = tmp_path / "shared"  # On the store's device, so the link to it looks harmless.
+    shared.mkdir()
+    (elsewhere / "dependency.so").touch()
+    (shared / "dependency").symlink_to(elsewhere)
+    for label in "ab":
+        (tmp_path / "store" / "envs" / (label * 16) / "lib" / "site-packages").symlink_to(shared)
+    linked = execute[0]()
+    assert linked["host"]["storage"]["store"] == {"filesystem": None, "block_bytes": 4096}
+    for base in (plain, linked):
+        row = compare.compare(base, "a", linked, "b")["lanes"]["equivalent"][0]
+        assert (row["status"], row["ratios"]["peak_rss_bytes"]) == ("comparable", None)
+        assert row["ratios"]["wall_s"] and row["reasons"][0].startswith("no peak RSS ratio: store filesystem is not recorded")
+
+
+@pytest.mark.parametrize("last", ["linked-file", "linked-directory"])
+@pytest.mark.parametrize("way", list(itertools.product(("directory", "link"), repeat=3)), ids="-".join)
+def test_no_way_through_directories_hides_a_device(tmp_path, elsewhere, way, last):
+    """Every order of three directories and links to directories, each with a link back to the start."""
+    (elsewhere / "library.so").touch()
+    here = tmp_path / "lib"
+    here.mkdir()
+    for depth, kind in enumerate(way):
+        step = here / "step"
+        if kind == "link":
+            (tmp_path / f"target{depth}").mkdir()
+            step.symlink_to(tmp_path / f"target{depth}")
+        else:
+            step.mkdir()
+        (step / "back").symlink_to(tmp_path / "lib")
+        here = step
+    assert host.storage_of_environments([tmp_path])["filesystem"] == "ext4"
+    (here / "last").symlink_to(elsewhere / "library.so" if last == "linked-file" else elsewhere)
+    assert host.storage_of_environments([tmp_path])["filesystem"] is None
+
+
+@pytest.mark.parametrize("why", ["broken-link", "link-to-itself", "unreadable-directory"])
+def test_a_part_that_cannot_be_looked_at_leaves_the_storage_unknown(tmp_path, elsewhere, monkeypatch, why):
+    linked = tmp_path / "linked"
+    (linked / "part").mkdir(parents=True)
+    (tmp_path / "lib").mkdir()
+    (tmp_path / "lib" / "package").symlink_to(linked)
+    assert host.storage_of_environments([tmp_path]) == {"filesystem": "ext4", "block_bytes": 4096}
+    if why == "unreadable-directory":  # Refused here, since root may read any.
+        scandir = os.scandir
+
+        def refuse(path):
+            if Path(path) == linked / "part":
+                raise PermissionError(path)
+            return scandir(path)
+
+        monkeypatch.setattr(host.os, "scandir", refuse)
+    else:
+        (linked / "odd").symlink_to(linked / ("absent" if why == "broken-link" else "odd"))
+    assert host.storage_of_environments([tmp_path]) == {"filesystem": None, "block_bytes": None}
+
+
+def test_the_dataset_cache_is_where_its_prepared_file_is(execute, tmp_path, elsewhere):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (tmp_path / "data").rename(elsewhere / "data")
+    (tmp_path / "data").symlink_to(elsewhere / "data")
+    storage = execute[0](cache=cache)["host"]["storage"]
+    assert {place: s["filesystem"] for place, s in storage.items()} == {"store": "ext4", "dataset_cache": "tmpfs"}
+
+
+def test_a_library_linked_from_another_device_is_looked_at(tmp_path):
+    library = tmp_path / "lib" / "package" / "library.so"
+    library.parent.mkdir(parents=True)
+    library.touch()
+    assert len(host.installed(tmp_path)) == 1
+    library.with_name("linked.so").symlink_to("/dev/null")  # A device file is on no disk.
+    assert Path("/dev/null") in host.installed(tmp_path)
+    assert len(host.installed(tmp_path)) == 2
 
 
 def test_apple_silicon_names_its_features_by_key(monkeypatch):
@@ -2096,6 +2315,68 @@ def test_apple_silicon_names_its_features_by_key(monkeypatch):
     assert host._cpu()[1] == ["FMA", "SSE4.2"]
     said["-n", "machdep.cpu.features"] = said["hw.optional",] = None
     assert host._cpu()[1] is None
+
+
+# To whatever ends a line at a carriage return, the mount point of 24 begins a record of a mount 25.
+MOUNTS = b"""\
+22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw
+23 22 0:40 / /data rw - zfs pool/me rw
+24 22 0:41 / /data/odd\r25\x85\xff\\040-\\040x rw - xfs /dev/sdb1 rw
+26 22 0:43 / /mnt rw master:1 propagate_from:2 - fuse.sshfs me@host:/ rw
+27 22 0:44 / /empty rw -  none rw
+"""
+
+
+@pytest.mark.parametrize(
+    "mount, filesystem",
+    [("22", "ext4"), ("23", "zfs"), ("24", "xfs"), ("26", "fuse.sshfs"), ("27", None), ("25", None), ("2", None)],
+    ids=["root", "no-optional-field", "odd-name", "optional-fields", "no-type", "inside-a-name", "absent"],
+)
+def test_linux_names_the_filesystem_of_a_mount(mount, filesystem):
+    assert host._mounted_type(mount.encode(), MOUNTS) == filesystem
+
+
+def test_a_mount_record_that_is_not_whole_names_no_filesystem():
+    record = b"23 22 0:40 / /data rw shared:1 - zfs pool/me rw"
+    for end in range(record.index(b"zfs") + 4):  # Up to the space after the type, it is cut short.
+        assert host._mounted_type(b"23", MOUNTS.splitlines()[0] + b"\n" + record[:end]) is None
+    assert host._mounted_type(b"23", record) == "zfs"
+    assert host._mounted_type(b"23", record + b"\n" + record) is None  # Two, and nothing says which.
+    for odd in (b"", b"\n\n", b"23", b"23 -", b"23 - zfs", b"\xff\r - "):
+        assert host._mounted_type(b"23", odd) is None
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux's mount table")
+def test_linux_asks_the_kernel_for_the_mount_of_a_path():
+    assert host.storage([Path("/proc/self/mountinfo")])["filesystem"] == "proc"
+
+
+def test_macos_names_the_filesystem_of_the_volume_and_not_of_the_path(monkeypatch):
+    mounts = """\
+/dev/disk3s1s1 on / (apfs, sealed, local, read-only, journaled)
+devfs on /dev (devfs, local, nobrowse)
+map auto_home on /System/Volumes/Data/home (autofs, automounted, nobrowse)
+/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled, nobrowse, protect)
+//me@nas/share on /Volumes/on (old) disk (smbfs, nodev, nosuid, mounted by me)"""
+    # /Users is a firmlink to the data volume, so its mount point is no part of the path.
+    devices = {"/": 1, "/dev": 2, "/System/Volumes/Data": 5, "/Users/me": 5, "/Volumes/on (old) disk": 7, "/Volumes/on (old) disk/x": 7, "/lost": 9}
+
+    def stat(path, **options):
+        if str(path) not in devices:
+            raise PermissionError(path)
+        return types.SimpleNamespace(st_dev=devices[str(path)])
+
+    monkeypatch.setattr(host.os, "stat", stat)
+    found = [host._darwin_filesystem(Path(p), mounts) for p in ("/Users/me", "/Volumes/on (old) disk/x", "/lost")]
+    monkeypatch.undo()
+    assert found == ["apfs", "smbfs", None]
+
+
+def test_storage_that_cannot_be_read_is_unknown(tmp_path):
+    unknown = {"filesystem": None, "block_bytes": None}
+    assert host.storage([tmp_path / "absent"]) == host.storage([]) == unknown
+    assert host.storage([tmp_path, tmp_path / "absent"]) == unknown  # One that is known does not speak for the other.
+    assert host.storage_of_environments([tmp_path / "absent"]) == unknown
 
 
 def test_late_reference_failure_preserves_only_unvalidated_measurements(execute, tmp_path):
@@ -2796,6 +3077,7 @@ EXAMPLES = [
     ("broken-inputs", "filter_project_10k"),  # wheels, one not installed; a wrong result
     ("broken-inputs", "group_sum_10k"),  # a failure
     ("broken-inputs", "session_count_10k"),  # an unsupported workload
+    ("storage-zfs", "filter_project_10k"),  # the storage of the host
 ]
 # Objects in which cargo or the catalog decides what else there is, and those whose names are data.
 OPEN = (".build.release_profile.", ".build.cargo_configuration.", ".ordering.", ".physical_layout.")
@@ -2807,7 +3089,9 @@ MAY_BE_NULL = {
     "subjects.*.wheel_generator",
     "suite.workloads.*.float_rel_tol",
     *(f"host.{name}" for name in ("cpu_model", "cpu_flags", "logical_cpus", "usable_cpus", "cpu_governor")),
+    *(f"host.storage.store.{name}" for name in ("filesystem", "block_bytes")),
     *(f"preparation.*.{name}" for name in ("obtained", "tool_timing_s")),
+    "plan.cpus",  # The caller restricted none.
     "observations.*.threads",
     "observations.*.other_cpu_cores",
     "observations.*.samples.rss_before_bytes.*",
@@ -2945,3 +3229,21 @@ def test_the_committed_diffs_are_what_their_runs_give(path):
         command = ["compare", str(path), "--base", base, "--candidate", candidate, "--check", str(diff_path)]
         assert cli.main(command) == 0
         assert diff_path.with_suffix(".md").read_text() == compare.render(diff)
+
+
+def test_the_committed_runs_show_why_a_peak_needs_its_storage():
+    """One wheel in three runs: on two filesystems, and on one of them with more of its libraries cached."""
+    zfs, cached, tmpfs = (
+        record.Run((BENCHMARKS / "crossver" / "results" / f"storage-{name}" / "run.json").read_bytes())
+        for name in ("zfs", "zfs-cached", "tmpfs")
+    )
+
+    def rows(other):
+        return compare.compare(zfs, "v0.3.0", other, "v0.3.0")["lanes"]["equivalent"]
+
+    for row in rows(tmpfs):
+        peaks = [row[side]["metrics"]["peak_rss_bytes"]["median"] for side in ("base", "candidate")]
+        assert peaks[1] / peaks[0] > 1.35 and row["ratios"]["peak_rss_bytes"] is None
+        assert row["ratios"]["wall_s"] == pytest.approx(1, abs=0.1)
+    # The storage is the same, so there is a ratio. It is as wrong as the report's caveat says it can be.
+    assert all(row["ratios"]["peak_rss_bytes"] > 1.14 and row["reasons"] == [] for row in rows(cached))

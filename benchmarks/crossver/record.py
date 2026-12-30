@@ -37,7 +37,9 @@ from typing import Any, NamedTuple
 from .api import INTERFACE_VERSION, SCALAR, STREAM
 
 # Version 1 did not record which trials were judged, so its runs are refused.
-RUN_SCHEMA = "ltseq-crossver-run/2"
+# Version 2 did not record the storage. Its runs are read as ones whose storage is not known.
+RUN_SCHEMA = "ltseq-crossver-run/3"
+WITHOUT_STORAGE = "ltseq-crossver-run/2"
 
 EQUIVALENT = "equivalent"
 DEFAULTS = "defaults"
@@ -299,10 +301,12 @@ def _subject(value: Any, path: str) -> Iterator[str]:
     yield from of_kind(kind if isinstance(kind, str) and kind in OF_KIND else "commit")(value, path)
 
 
+STORAGE = _fields({"filesystem": _maybe(TEXT), "block_bytes": _maybe(COUNT)})
+
 # Everything but the observations, which are judged one subject at a time.
 RUN = _fields(
     {
-        "schema": _one_of(RUN_SCHEMA),
+        "schema": _one_of(RUN_SCHEMA, WITHOUT_STORAGE),
         "started": _that(_is_moment, "a time with its zone"),
         "suite": _fields(
             {
@@ -340,7 +344,10 @@ RUN = _fields(
                 "memory_bytes": COUNT,
                 "os": TEXT,
                 "kernel": TEXT,
-            }
+            },
+            # Of the store's environments and the catalog's files, wherever those are. ``_suite_problems``
+            # says when each is there. Without the catalog's data there is no dataset cache.
+            {"storage": _fields({"store": STORAGE, "dataset_cache": _maybe(STORAGE)})},
         ),
         "plan": _fields(
             {
@@ -456,6 +463,11 @@ def _suite_problems(run: dict[str, Any]) -> Iterator[str]:
             yield f"suite.datasets.{name}.sources repeats a source"
         if not set(run["preparation"][name]["sources_checked"]) <= set(sources):
             yield f"preparation.{name}.sources_checked names a source the dataset does not have"
+    storage = run["host"].get("storage")
+    if (storage is None) != (run["schema"] == WITHOUT_STORAGE):
+        yield f"host.storage {'is missing' if storage is None else 'is not a field of ' + WITHOUT_STORAGE}"
+    elif storage and (storage["dataset_cache"] is None) != (not catalog):
+        yield "host.storage.dataset_cache does not agree with whether the run reads the catalog's data"
     if plan["cpus"] is not None and plan["cpus"] != run["host"]["usable_cpus"]:
         yield "host.usable_cpus are not the CPUs of the plan"
 
@@ -673,8 +685,8 @@ def _refuse(problems: Iterable[str]) -> None:
 
 def check_frame(run: Any) -> None:
     """Raise ``IncompatibleRun`` unless everything but the observations is whole."""
-    if isinstance(run, dict) and run.get("schema") != RUN_SCHEMA:
-        raise IncompatibleRun(f"the run has the schema {_short(run.get('schema'))}, not {RUN_SCHEMA!r}")
+    if isinstance(run, dict) and run.get("schema") not in (RUN_SCHEMA, WITHOUT_STORAGE):
+        raise IncompatibleRun(f"the run has the schema {_short(run.get('schema'))}, not {RUN_SCHEMA!r} or {WITHOUT_STORAGE!r}")
     _refuse(RUN(run, ""))
     _refuse([*_suite_problems(run), *_subject_problems(run["subjects"])])
 

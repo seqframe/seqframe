@@ -1,11 +1,11 @@
 # Committed runs
 
-Evidence for #599 and #671, not a baseline and not a performance claim about a release.
+Evidence for #599, #616 and #671, not a baseline and not a performance claim about a release.
 Each directory holds a run with every raw sample, and the diffs computed from
 it; `test_crossver_benchmark.py` checks that the diffs are what the runs give.
 How to read them: [BENCHMARK_CROSS_VERSION.md](../../../docs/BENCHMARK_CROSS_VERSION.md).
 
-`executed` and `executed-public` were measured with the current worker. The other raw files
+`executed`, `executed-public` and `storage-*` were measured with the current worker. The other raw files
 retain the earlier worker digests (`a5295552f38f5e36` for foundation, `8820f38503608923` for public). That worker digested each result
 between trials, so later RSS peaks can include memory retained by validation.
 It also timed grouped scalar planning inside execution, let a probe run before
@@ -74,6 +74,32 @@ error: taxi-small-ordered: the prepared file in the cache has the digest d9c2331
 error: taxi-small-ordered: the source yellow_tripdata_2023_01 in the cache has the digest 40120d30…, but the pinned manifest states 32df6f67…: …
 error: taxi-small-ordered: the catalog's tool refused: CACHE_MISSING_OFFLINE: Prepared variant 'original' missing locally in offline mode: …
 error: taxi-small-ordered: the store lacks the catalog commit 9aaaeba4717dbabde67416efc0062de1c9bd22b1; name a clone with --catalog
+```
+
+## `storage-*`: one wheel on two filesystems
+
+The published 0.3.0 wheel, twice in each of three runs (#616), measured on
+2026-12-29 one after the other on the same four CPUs with the current worker. The
+A/A diffs beside each run have peak RSS ratios within 2% of 1. Across the
+runs the peaks differ by up to 1.51 times:
+
+- `storage-zfs`: the store on ZFS, after its libraries were dropped from the page
+  cache with `posix_fadvise`.
+- `storage-zfs-cached`: the same store, measured earlier, when another process
+  had mapped every page of the dependencies.
+- `storage-tmpfs`: the store on tmpfs.
+
+Their `host.storage.store` was read from the store's own directory. Later runs
+read it from the environments in it, which could be elsewhere.
+
+What follows from them is in
+[Peak RSS and storage](../../../docs/BENCHMARK_CROSS_VERSION.md#peak-rss-and-storage).
+
+```bash
+python benchmarks/crossver/cli.py --store STORE run --subject v0.3.0=wheel:WHEEL --subject v0.3.0-again=wheel:WHEEL \
+  --workload filter_project --workload group_sum --workload session_count --workload filter_project_10k \
+  --lane equivalent --cpus 0,2,4,5 --blocks 4 --out OUT
+python benchmarks/crossver/cli.py compare storage-tmpfs/run.json --base-run storage-zfs/run.json --base v0.3.0 --candidate v0.3.0
 ```
 
 ## `executed`: what each build ran
