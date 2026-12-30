@@ -471,7 +471,7 @@ pub fn materialize_impl(table: &SeqFrameTable) -> Result<SeqFrameTable, SeqFrame
 
     let schema = table.require_schema()?;
     let batches = crate::engine::RUNTIME
-        .block_on(table.ordered_df()?.collect())
+        .block_on(crate::capture::collect(table.ordered_df()?, "materialize"))
         .map_err(|e| SeqFrameError::with_context("collect() materialization failed", e))?;
 
     // The data now lives in memory, so the snapshot drops source_parquet_path

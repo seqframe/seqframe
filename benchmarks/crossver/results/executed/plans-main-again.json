@@ -1,0 +1,268 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2",
+  "wheel_sha256": "35b5c04252e1376b0c5ff474c4d274ac43ec1786961851fae3dec2eb5835bb15",
+  "diagnostics_sha256": "4dc79d622bc48fbf4828116ebbf433f80803f28e02b38087c86ed75e469c1ace",
+  "run_sha256": "6612ae6bcbc0c96447389b10ce6835341b5cbc974b6fa59d13372ed96dca181b"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2",
+  "wheel_sha256": "35b5c04252e1376b0c5ff474c4d274ac43ec1786961851fae3dec2eb5835bb15",
+  "diagnostics_sha256": "4dc79d622bc48fbf4828116ebbf433f80803f28e02b38087c86ed75e469c1ace",
+  "run_sha256": "6612ae6bcbc0c96447389b10ce6835341b5cbc974b6fa59d13372ed96dca181b"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "filter_project",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "window_lag",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "group_sum",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "sort_tail",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "session_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "pattern_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "filter_project_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "window_lag_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "group_sum_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "sort_tail_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "session_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "pattern_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "filter_project",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "window_lag",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "group_sum",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "sort_tail",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "session_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "pattern_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "filter_project_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "window_lag_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "group_sum_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "sort_tail_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "session_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "pattern_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  }
+ ]
+}

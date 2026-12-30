@@ -215,6 +215,24 @@ def validate(session: Session, reference: Path, files: dict[str, Path], pending:
             observation["reason"] = which + worst["reason"]
 
 
+def question(
+    session: Session, subject: dict[str, Any], name: str, lane: str, plan: dict[str, Any], data: Path, export: Path
+) -> dict[str, Any]:
+    """What a process of ``subject`` is asked for one workload in one lane, whether it is timed or observed."""
+    pinned = lane == EQUIVALENT
+    return {
+        "identity": {k: subject[k] for k in ("version", "extension", "files")},
+        "workload": name,
+        "contract": session.suite.workload(name).contract if pinned else None,
+        "pin": plan["pin"] if pinned else None,
+        "dataset": str(data),
+        "warmups": plan["warmups"],
+        "trials": plan["trials"],
+        "cpus": plan["cpus"],
+        "export": str(export),
+    }
+
+
 @dataclass(frozen=True)
 class DataOptions:
     """Where catalog datasets come from. Generated ones need none of it."""
@@ -321,21 +339,8 @@ def execute(
             workload = suite.workload(name)
             subject = by_label[label]
             export = session.directory / f"{len(observations)}.arrow"
-            answer = session.call(
-                pythons[label],
-                "worker.py",
-                {
-                    "identity": {k: subject[k] for k in ("version", "extension", "files")},
-                    "workload": name,
-                    "contract": workload.contract if lane == EQUIVALENT else None,
-                    "pin": plan["pin"] if lane == EQUIVALENT else None,
-                    "dataset": str(files[workload.dataset]),
-                    "warmups": plan["warmups"],
-                    "trials": plan["trials"],
-                    "cpus": plan["cpus"],
-                    "export": str(export),
-                },
-            )
+            request = question(session, subject, name, lane, plan, files[workload.dataset], export)
+            answer = session.call(pythons[label], "worker.py", request)
             interpreter = answer.pop("interpreter", None)
             if interpreter is not None:
                 subject["interpreter"] = interpreter

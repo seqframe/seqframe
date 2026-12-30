@@ -828,7 +828,10 @@ pub fn search_pattern_impl(
 
     // 2. Execute the plan once, in table order, keeping every column
     let batches: Vec<RecordBatch> = RUNTIME
-        .block_on(table.ordered_df()?.collect())
+        .block_on(crate::capture::collect(
+            table.ordered_df()?,
+            "search_pattern",
+        ))
         .map_err(SeqFrameError::collect)?
         .into_iter()
         .filter(|batch| batch.num_rows() > 0)
@@ -1013,13 +1016,21 @@ pub fn search_pattern_count_impl(
         .source_parquet_path
         .as_ref()
         .and_then(|s| s.file.as_deref());
-    if let (Some(file), Some(part_col)) = (file, &partition_by) {
-        if !table.sort_specs.is_empty() {
+    const ROUTE: &str = "parquet_pattern_count";
+    match (file, &partition_by) {
+        (None, _) => crate::capture::not_eligible(ROUTE, "the table is not one local Parquet file"),
+        (_, None) => crate::capture::not_eligible(ROUTE, "the pattern has no partition column"),
+        _ if table.sort_specs.is_empty() => {
+            crate::capture::not_eligible(ROUTE, "the table declares no order");
+        }
+        (Some(file), Some(part_col)) => {
             // No count means the input is outside the fast path: fall
             // through to the general path. An error is the caller's.
-            if let Some(count) = crate::ops::parallel_scan::parallel_pattern_match_count(
+            let answer = crate::ops::parallel_scan::parallel_pattern_match_count(
                 table, py_exprs, part_col, file,
-            )? {
+            );
+            crate::capture::answered(ROUTE, &answer);
+            if let Some(count) = answer? {
                 return Ok(count);
             }
         }
@@ -1189,7 +1200,7 @@ fn collect_projected_sorted(
     };
 
     RUNTIME
-        .block_on(projected_df.collect())
+        .block_on(crate::capture::collect(projected_df, "pattern_input"))
         .map_err(SeqFrameError::collect)
 }
 
