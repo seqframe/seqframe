@@ -285,11 +285,7 @@ def _record_problems(r: dict[str, Any], trials: int) -> Iterator[str]:
         yield from (f"its {name} does not follow from its timings" for name in overhead if r[name] != overhead[name])
     if r["status"] == CAPTURED:
         for i, e in enumerate(r["executions"]):
-            parents = [node["parent"] for node in e["nodes"]]
-            if parents[0] is not None or any(p is None or p >= n for n, p in enumerate(parents) if n):
-                yield f"execution {i} is not a tree"
-                return
-            if problems := list(plans.misshapen(e["nodes"])):  # What follows from a plan needs its inputs.
+            if problems := list(plans.misshapen(e)):  # What follows from a plan needs its inputs.
                 yield from (f"execution {i} is not whole: {why}" for why in problems)
                 return
             if e["fingerprint"] != plans.plan_fingerprint(e["nodes"]):

@@ -29,8 +29,11 @@ from .api import PACKAGES
 CONCURRENT_SITES = ("sort_input",)
 # Operators that pass every row on, and may not count them.
 ROW_PRESERVING = ("RepartitionExec", "CooperativeExec", "StableOrderExec", "SortPreservingMergeExec")
-# Operators whose only input ``aggregations`` reads, whatever a saved file says of them.
-ONE_INPUT = ("AggregateExec", "RepartitionExec")
+# How many inputs an operator has, whatever a saved file says of it: ``aggregations`` reads the
+# one input of the first two, and a tail has none beside the plan it holds.
+INPUTS = {"AggregateExec": 1, "RepartitionExec": 1, "TailExec": 0}
+# How many plans an operator holds that are not its inputs (``src/capture.rs``). Every other one holds none.
+HOLDS = {"TailExec": 1}
 # How the values of one metric's partitions combine. A gauge is a level, so its sum means nothing.
 COMBINED = {"count": sum, "time_ns": sum, "pruning": sum, "ratio": sum, "gauge": max, "custom": None}
 # The kinds whose values are a pair: a part and its total, or what was pruned and what was kept.
@@ -138,17 +141,41 @@ def children(nodes: list[dict[str, Any]], index: int) -> list[int]:
     return [i for i, node in enumerate(nodes) if node["parent"] == index]
 
 
-def misshapen(nodes: list[dict[str, Any]]) -> Iterator[str]:
-    """The operators that do not have the inputs they were captured with.
+def misshapen(execution: dict[str, Any]) -> Iterator[str]:
+    """Why the operators of a plan are not those it was captured with, in the places they had.
 
-    An operator says of each input whether it keeps its order, so it says how
-    many there are. The input a ``TailExec`` holds is none of them.
+    Every edge is either to an input or to a held plan, and an operator has as
+    many of each as its kind has. Of its inputs it says so itself, with one
+    ``maintains_order`` for each. What an edited file says of itself can fit a
+    plan that was cut, so the operators are also held to the plan's text,
+    which names each of them once more.
     """
-    inputs = Counter(node["parent"] for node in nodes if not node["held"])
+    nodes = execution["nodes"]
+    edges = Counter((node["parent"], node["held"]) for node in nodes)
+    above: list[int] = []  # The operators from the root to the one before.
+    places: list[tuple[int | None, str]] = []  # As ``text_tree`` has them.
     for index, node in enumerate(nodes):
-        stated = 1 if node["name"] in ONE_INPUT else len(node["maintains_order"])
-        if inputs[index] != stated:
-            yield f"node {index} ({node['name']}) has {inputs[index]} inputs, not {stated}"
+        while above and above[-1] != node["parent"]:
+            above.pop()
+        if (node["parent"] is None) != (index == 0) or index and not above:
+            yield f"node {index} ({node['name']}) is not where a tree listed from its root has it"
+            return
+        if index == 0 and node["held"]:
+            yield f"node 0 ({node['name']}) is held, and nothing is above it to hold it"
+        inside = node["held"] or above and places[above[-1]][0] is None
+        # A sort with a fetch is named ``SortExec(TopK)`` and prints ``SortExec: TopK(...)``.
+        places.append((None if inside else len(above), node["name"].split("(")[0]))
+        above.append(index)
+        inputs, holds = edges[index, False], edges[index, True]
+        stated = INPUTS.get(node["name"], len(node["maintains_order"]))
+        if inputs != stated:
+            yield f"node {index} ({node['name']}) has {inputs} inputs, not {stated}"
+        if holds != HOLDS.get(node["name"], 0):
+            yield f"node {index} ({node['name']}) holds {holds} plans, not {HOLDS.get(node['name'], 0)}"
+    # A literal that cuts a line of the text is in its operator's own ``display`` too. Nothing else excuses the text.
+    cut = any(_TAIL_EDGE in node["display"] or len(node["display"].splitlines()) > 1 for node in nodes)
+    if not cut and text_tree(execution["physical_plan"]) != places:
+        yield "its physical_plan does not show the operators of its nodes"
 
 
 def rows_out(nodes: list[dict[str, Any]], index: int) -> int | None:
@@ -224,25 +251,34 @@ def text_fingerprint(text: str) -> str:
     return _digest(text)
 
 
-def text_operators(text: str) -> Counter[str] | None:
-    """How often each operator is in a plan's text, with those ``TailExec`` prints inside its own line.
+def text_tree(text: str) -> list[tuple[int | None, str]] | None:
+    """The operators in a plan's text from the root on, each with its depth, or ``None`` if a tail holds it.
 
-    ``None`` if a part of the text does not start as an operator does. A line
-    break or an arrow in a literal of the query cuts a line in two, and a
-    count of what is left would name operators that did not change.
+    ``TailExec`` prints what it holds inside its own line, in the same order
+    but without the depths. ``None`` for the whole if a part of the text does
+    not start as an operator does: a line break or an arrow in a literal of
+    the query cuts a line in two, and what is left would name operators that
+    are not there.
     """
-    names: Counter[str] = Counter()
+    operators: list[tuple[int | None, str]] = []
     for line in text.splitlines():
+        depth: int | None = (len(line) - len(line.lstrip())) // 2
         parts = line.split(_TAIL_EDGE) if _TAIL_INPUT.match(line.lstrip()) else [line]
         for part in map(str.strip, parts):
             while held := _TAIL_INPUT.match(part):  # The input of a tail can start with another.
-                names["TailExec"] += 1
-                part = part[held.end() :]
+                operators.append((depth, "TailExec"))
+                depth, part = None, part[held.end() :]
             operator = _OPERATOR.match(part)
             if operator is None or operator[1] == "TailExec":  # A tail that does not show its input.
                 return None
-            names[operator[1]] += 1
-    return names
+            operators.append((depth, operator[1]))
+    return operators
+
+
+def text_operators(text: str) -> Counter[str] | None:
+    """How often each operator is in a plan's text, or ``None`` if the text does not say."""
+    operators = text_tree(text)
+    return None if operators is None else Counter(name for _, name in operators)
 
 
 def taken(routes: list[dict[str, Any]]) -> list[list[Any]]:

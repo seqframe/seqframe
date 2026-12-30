@@ -197,7 +197,25 @@ SHAPES = {
     "semi_join": lambda t: t.semi_join(t.filter(lambda r: r.v > 50), on=lambda a, b: a.k == b.k),
     "asof_join": lambda t: t.assume_sorted("k").asof_join(t.assume_sorted("k"), on=lambda a, b: a.k >= b.k),
     "union": lambda t: t.union(t.filter(lambda r: r.v > 50)),
+    "tail_of_a_union": lambda t: t.union(t.filter(lambda r: r.v > 50)).tail(5),
+    "union_of_tails": lambda t: t.sort("v").tail(9).union(tail_of_a_tail(t)),
+    "literal_that_cuts_the_text": lambda t: t.derive(s=lambda r: r.v.cast("string")).filter(lambda r: r.s != "a\nSortExec: b <- c").tail(5),
 }
+
+
+def subtree(nodes, index):
+    """The operators from ``index`` on that are below it, and it."""
+    kept = {index}
+    for i in range(index + 1, len(nodes)):
+        if nodes[i]["parent"] in kept:
+            kept.add(i)
+    return kept
+
+
+def without(nodes, gone):
+    """The operators that are not ``gone``, with their edges."""
+    kept = [i for i in range(len(nodes)) if i not in gone]
+    return [{**nodes[i], "parent": None if nodes[i]["parent"] is None else kept.index(nodes[i]["parent"])} for i in kept]
 
 
 @pytest.mark.parametrize("shape", SHAPES)
@@ -206,10 +224,20 @@ def test_every_operator_of_a_captured_plan_has_the_inputs_it_states(path, shape)
     seen = captured(path, SHAPES[shape])["executions"]
     assert seen
     for execution in seen:
-        nodes = plans.normalized(execution, [path])["nodes"]
-        assert list(plans.misshapen(nodes)) == []
-        if len(nodes) > 1:
-            assert list(plans.misshapen(nodes[:-1]))[:1] or nodes[-1]["held"]
+        whole = plans.normalized(execution, [path])
+        nodes = whole["nodes"]
+        assert list(plans.misshapen(whole)) == []
+        for index, node in enumerate(nodes[1:], 1):
+            # Whatever is cut out with all that is below it, by an edge of either kind.
+            left = without(nodes, subtree(nodes, index))
+            assert list(plans.misshapen({**whole, "nodes": left})), node["name"]
+            # And whatever the operator above it then says of its own inputs.
+            left[node["parent"]] = {**left[node["parent"]], "maintains_order": [False] * len(plans.children(left, node["parent"]))}
+            if shape != "literal_that_cuts_the_text":
+                assert list(plans.misshapen({**whole, "nodes": left})), node["name"]
+            # And an edge that is taken for one of the other kind.
+            other = [{**n, "held": n["held"] != (i == index)} for i, n in enumerate(nodes)]
+            assert list(plans.misshapen({**whole, "nodes": other})), node["name"]
 
 
 @pytest.mark.parametrize("literal", ["a <- b", "a\nb"])
@@ -1053,6 +1081,87 @@ def test_a_plan_without_its_source_stops_the_command_with_its_place(saved, tmp_p
     assert "new, equivalent, group_sum_10k: execution 0 is not whole: node" in capsys.readouterr().err
 
 
+def resealed(r):
+    """Make everything a captured record derives from its plans fit them again, whatever they are now."""
+    for e in r["executions"]:
+        for index, node in enumerate(e["nodes"]):
+            node["rows_in"] = plans.rows_in(e["nodes"], index)
+        e["fingerprint"] = plans.plan_fingerprint(e["nodes"])
+    r.update(json.loads(json.dumps(diagnostics._derived(r["executions"], r["routes"]))))
+    r["trial_fingerprints"] = [r["fingerprint"]] * len(r["trial_fingerprints"])
+
+
+def with_a_second_held_plan(nodes, tail):
+    held = [copy.deepcopy(nodes[i]) for i in sorted(subtree(nodes, tail + 1))]
+    shift = len(nodes) - (tail + 1)
+    return [*nodes, *({**n, "parent": tail if n["parent"] == tail else n["parent"] + shift} for n in held)]
+
+
+def edited(nodes, index, **fields):
+    return [{**n, **fields} if i == index else n for i, n in enumerate(nodes)]
+
+
+# What is done to a plan with a tail, given where the tail is, and what refuses it.
+HELD_EDITS = {
+    "missing": (lambda nodes, tail: without(nodes, subtree(nodes, tail + 1)), r"\(TailExec\) holds 0 plans, not 1"),
+    "extra": (with_a_second_held_plan, r"\(TailExec\) holds 2 plans, not 1"),
+    "under the operator above the tail": (
+        lambda nodes, tail: edited(nodes, tail + 1, parent=nodes[tail]["parent"]),
+        r"\((CooperativeExec|RepartitionExec)\) holds 1 plans, not 0",
+    ),
+    "taken for an input": (
+        lambda nodes, tail: edited(edited(nodes, tail + 1, held=False), tail, maintains_order=[True]),
+        r"\(TailExec\) has 1 inputs, not 0",
+    ),
+    "an input taken for one": (
+        lambda nodes, tail: edited(edited(nodes, tail + 2, held=True), tail + 1, maintains_order=[]),
+        r"holds 1 plans, not 0",
+    ),
+    "the root": (lambda nodes, tail: edited(nodes, 0, held=True), r"node 0 \(\w+\) is held"),
+    "cut below its first operator": (
+        lambda nodes, tail: edited(without(nodes, subtree(nodes, tail + 2)), tail + 1, maintains_order=[]),
+        "its physical_plan does not show the operators of its nodes",
+    ),
+    "with its operators in another order": (
+        lambda nodes, tail: edited(edited(nodes, tail + 1, name=nodes[tail + 2]["name"]), tail + 2, name=nodes[tail + 1]["name"]),
+        "its physical_plan does not show the operators of its nodes",
+    ),
+}
+
+
+@pytest.mark.parametrize("which", ["only", "outer", "inner"])
+@pytest.mark.parametrize("change", HELD_EDITS)
+def test_a_tail_without_the_plan_it_held_is_refused_whatever_the_file_says_of_itself(saved, path, tmp_path, capsys, change, which):
+    edit, reason = HELD_EDITS[change]
+    value = copy.deepcopy(saved)
+    r = record_of(value, "new", "sort_tail_10k")
+    if which != "only":
+        r["executions"] = [executed(path, tail_of_a_tail)]
+        resealed(r)
+    assert reread(value)["records"]
+    execution = r["executions"][0]
+    tails = [i for i, n in enumerate(execution["nodes"]) if n["name"] == "TailExec"]
+    assert len(tails) == (1 if which == "only" else 2)
+    execution["nodes"] = edit(execution["nodes"], tails[-1 if which == "inner" else 0])
+    resealed(r)
+    (tmp_path / "diagnostics.json").write_text(json.dumps(value))
+    assert cli.main(["plans", str(tmp_path / "diagnostics.json"), "--base", "old", "--candidate", "new"]) == 2
+    with pytest.raises(record.IncompatibleRun, match=reason) as refused:
+        reread(value)
+    assert "new, equivalent, sort_tail_10k: execution 0 is not whole: " in str(refused.value)
+    assert "sort_tail_10k: execution 0 is not whole" in capsys.readouterr().err
+
+
+def test_a_literal_that_cuts_the_text_excuses_the_text_and_no_edge(path):
+    whole = executed(path, SHAPES["literal_that_cuts_the_text"])
+    assert any("SortExec: b <- c" in n["display"] for n in whole["nodes"])
+    assert list(plans.misshapen(whole)) == []
+    assert list(plans.misshapen({**whole, "physical_plan": "no plan"})) == []
+    tail = next(i for i, n in enumerate(whole["nodes"]) if n["name"] == "TailExec")
+    cut = {**whole, "nodes": without(whole["nodes"], subtree(whole["nodes"], tail + 1))}
+    assert any("holds 0 plans" in why for why in plans.misshapen(cut))
+
+
 def test_a_record_of_the_other_build_is_not_compared_under_this_ones_name(saved, tmp_path, capsys):
     value = copy.deepcopy(saved)
     mine, other = (record_of(value, label, "group_sum_10k") for label in ("new", "old"))
@@ -1122,7 +1231,9 @@ def test_an_added_sort_is_a_changed_plan_that_names_the_operator(saved):
                     {**source, "name": "SortExec", "maintains_order": [False]},
                     {**source, "parent": len(e["nodes"]) - 1},
                 ]
-                e["physical_plan"] += "\n          SortExec: expr=[v@0 ASC]"
+                *above, last = e["physical_plan"].splitlines()
+                indent = " " * (len(last) - len(last.lstrip()))
+                e["physical_plan"] = "\n".join([*above, f"{indent}SortExec: expr=[v@0 ASC]", f"  {last}"])
 
     row = rows_of(as_new(saved, change))["equivalent", "group_sum_10k"]
     assert row["status"] == "plan_changed"
