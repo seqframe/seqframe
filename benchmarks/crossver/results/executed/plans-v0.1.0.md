@@ -10,25 +10,25 @@ Advisory. A changed plan is not a regression, and an unchanged one does not expl
 | equivalent | filter_project | same plan | text |  |
 | equivalent | window_lag | same plan | text |  |
 | equivalent | group_sum | same plan | text |  |
-| equivalent | sort_tail | plan changed | text | +1 GlobalLimitExec; +1 SortExec; +1 SortPreservingMergeExec; +1 StreamingTableExec; -1 CooperativeExec; -1 TailExec |
+| equivalent | sort_tail | plan changed | text | +1 GlobalLimitExec; -1 CooperativeExec; -1 ProjectionExec; -1 StableOrderExec; -1 TailExec |
 | equivalent | session_count | unavailable |  |  |
 | equivalent | pattern_count | unavailable |  |  |
 | equivalent | filter_project_10k | same plan | text |  |
 | equivalent | window_lag_10k | same plan | text |  |
 | equivalent | group_sum_10k | same plan | text |  |
-| equivalent | sort_tail_10k | plan changed | text | +1 GlobalLimitExec; +1 SortExec; +1 SortPreservingMergeExec; +1 StreamingTableExec; -1 CooperativeExec; -1 TailExec |
+| equivalent | sort_tail_10k | plan changed | text | +1 GlobalLimitExec; -1 CooperativeExec; -1 ProjectionExec; -1 StableOrderExec; -1 TailExec |
 | equivalent | session_count_10k | unavailable |  |  |
 | equivalent | pattern_count_10k | unavailable |  |  |
 | defaults | filter_project | same plan | text |  |
 | defaults | window_lag | same plan | text |  |
 | defaults | group_sum | same plan | text |  |
-| defaults | sort_tail | plan changed | text | +1 GlobalLimitExec; +1 SortExec; +1 SortPreservingMergeExec; +1 StreamingTableExec; -1 CooperativeExec; -1 TailExec |
+| defaults | sort_tail | plan changed | text | +1 GlobalLimitExec; -1 CooperativeExec; -1 ProjectionExec; -1 StableOrderExec; -1 TailExec |
 | defaults | session_count | unavailable |  |  |
 | defaults | pattern_count | unavailable |  |  |
 | defaults | filter_project_10k | same plan | text |  |
 | defaults | window_lag_10k | same plan | text |  |
 | defaults | group_sum_10k | same plan | text |  |
-| defaults | sort_tail_10k | plan changed | text | +1 GlobalLimitExec; +1 SortExec; +1 SortPreservingMergeExec; +1 StreamingTableExec; -1 CooperativeExec; -1 TailExec |
+| defaults | sort_tail_10k | plan changed | text | +1 GlobalLimitExec; -1 CooperativeExec; -1 ProjectionExec; -1 StableOrderExec; -1 TailExec |
 | defaults | session_count_10k | unavailable |  |  |
 | defaults | pattern_count_10k | unavailable |  |  |
 

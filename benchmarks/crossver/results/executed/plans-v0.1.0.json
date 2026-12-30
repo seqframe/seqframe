@@ -57,13 +57,12 @@
    "changes": {
     "operators": {
      "added": {
-      "GlobalLimitExec": 1,
-      "SortExec": 1,
-      "SortPreservingMergeExec": 1,
-      "StreamingTableExec": 1
+      "GlobalLimitExec": 1
      },
      "removed": {
       "CooperativeExec": 1,
+      "ProjectionExec": 1,
+      "StableOrderExec": 1,
       "TailExec": 1
      }
     },
@@ -146,13 +145,12 @@
    "changes": {
     "operators": {
      "added": {
-      "GlobalLimitExec": 1,
-      "SortExec": 1,
-      "SortPreservingMergeExec": 1,
-      "StreamingTableExec": 1
+      "GlobalLimitExec": 1
      },
      "removed": {
       "CooperativeExec": 1,
+      "ProjectionExec": 1,
+      "StableOrderExec": 1,
       "TailExec": 1
      }
     },
@@ -235,13 +233,12 @@
    "changes": {
     "operators": {
      "added": {
-      "GlobalLimitExec": 1,
-      "SortExec": 1,
-      "SortPreservingMergeExec": 1,
-      "StreamingTableExec": 1
+      "GlobalLimitExec": 1
      },
      "removed": {
       "CooperativeExec": 1,
+      "ProjectionExec": 1,
+      "StableOrderExec": 1,
       "TailExec": 1
      }
     },
@@ -324,13 +321,12 @@
    "changes": {
     "operators": {
      "added": {
-      "GlobalLimitExec": 1,
-      "SortExec": 1,
-      "SortPreservingMergeExec": 1,
-      "StreamingTableExec": 1
+      "GlobalLimitExec": 1
      },
      "removed": {
       "CooperativeExec": 1,
+      "ProjectionExec": 1,
+      "StableOrderExec": 1,
       "TailExec": 1
      }
     },

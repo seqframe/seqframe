@@ -41,6 +41,7 @@ from .record import (
     FLAG,
     INDEX,
     LANES,
+    LAYOUT,
     NULL,
     OBJECT_ID,
     POSITIVE,
@@ -560,6 +561,11 @@ def _operators(executions: list[dict[str, Any]]) -> Counter[str]:
     return Counter(node["name"] for e in executions for node in e["nodes"])
 
 
+def _layout(r: dict[str, Any], prefix: str = "") -> dict[str, int | None]:
+    """The layout a record ran at, or with ``default_`` the one its build has by itself."""
+    return {name: r["engine"] and r["engine"][prefix + name] for name in LAYOUT}
+
+
 def _changed_fields(base: list[dict[str, Any]], candidate: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
     """What differs in each operator, where both sides have the same operators in the same places."""
     shapes = [[(e["site"], [(n["name"], n["parent"]) for n in e["nodes"]]) for e in side] for side in (base, candidate)]
@@ -584,7 +590,7 @@ def _changes(base: dict[str, Any], candidate: dict[str, Any], *, text_only: bool
     if text_only:  # The one plan both can show.
         shown = [next(e for e in r["executions"] if e["site"] == "arrow_stream") if r["status"] == CAPTURED else r for r in (base, candidate)]
         texts = [s["physical_plan"].splitlines() for s in shown]
-        names = [Counter(line.split(":")[0].strip() for line in text) for text in texts]
+        names = [plans.text_operators(s["physical_plan"]) for s in shown]
         routes = fields = None
     else:
         texts = [_plan_text(r) for r in (base, candidate)]
@@ -592,8 +598,12 @@ def _changes(base: dict[str, Any], candidate: dict[str, Any], *, text_only: bool
         taken = [plans.taken(r["routes"]) for r in (base, candidate)]
         routes = {"base": taken[0], "candidate": taken[1]} if taken[0] != taken[1] else None
         fields = _changed_fields(base["executions"], candidate["executions"])
+    before, after = names
+    operators = None
+    if before is not None and after is not None:
+        operators = {"added": dict(sorted((after - before).items())), "removed": dict(sorted((before - after).items()))}
     return {
-        "operators": {"added": dict(sorted((names[1] - names[0]).items())), "removed": dict(sorted((names[0] - names[1]).items()))},
+        "operators": operators,
         "routes": routes,
         "fields": fields,
         "text": list(difflib.unified_diff(*texts, "base", "candidate", n=1, lineterm="")),
@@ -608,8 +618,9 @@ def _compare_records(base: dict[str, Any], candidate: dict[str, Any], differing:
     if lacking := [f"{name}: {why}" for name, r in sides if r["status"] in (UNPAIRED, UNAVAILABLE) for why in r["reasons"]]:
         return ended(UNAVAILABLE, lacking)
     differing = [*differing, *(f"{name} differs" for name in ("dataset_sha256", "contract") if base[name] != candidate[name])]
-    if base["lane"] == EQUIVALENT and base["engine"] != candidate["engine"]:
-        differing.append("the engine layout differs")
+    if base["lane"] == EQUIVALENT:  # The pin is part of the question, and what a build would do without it is not.
+        pins = [{f"pinned {name}": value for name, value in _layout(r).items()} for r in (base, candidate)]
+        differing += compare.differences(*pins)
     if differing:
         return ended(NOT_COMPARABLE, differing)
     if unstable := [name for name, r in sides if r["status"] == CAPTURED and len(set(r["trial_fingerprints"])) > 1]:
@@ -618,7 +629,8 @@ def _compare_records(base: dict[str, Any], candidate: dict[str, Any], differing:
     if base["adapter"] != candidate["adapter"]:
         notes.append(f"the base ran {base['adapter']}, the candidate {candidate['adapter']}")
     if base["engine"] != candidate["engine"]:
-        notes.append("the builds' default layouts differ")
+        defaults = [{f"default {name}": value for name, value in _layout(r, "default_").items()} for r in (base, candidate)]
+        notes += compare.differences(*defaults)
     if base["status"] == candidate["status"] == CAPTURED:
         if base["engine_version"] != candidate["engine_version"]:
             notes.append(f"the engine is {base['engine_version']} against {candidate['engine_version']}")
@@ -676,8 +688,11 @@ def _in_short(row: dict[str, Any]) -> str:
     changes = row["changes"]
     if not changes:
         return ""
-    parts = [f"+{n} {name}" for name, n in changes["operators"]["added"].items()]
-    parts += [f"-{n} {name}" for name, n in changes["operators"]["removed"].items()]
+    if operators := changes["operators"]:
+        parts = [f"+{n} {name}" for name, n in operators["added"].items()]
+        parts += [f"-{n} {name}" for name, n in operators["removed"].items()]
+    else:
+        parts = ["operators not counted, see the text"]
     if routes := changes["routes"]:
         spell = (", ".join(f"{route} {outcome}" for route, outcome, _ in routes[side]) or "none" for side in ("base", "candidate"))
         parts.append(f"readers: {' to '.join(spell)}")

@@ -87,8 +87,10 @@ defines no single answer. `test_crossver_diagnostics.py` checks that the plan di
 - **Only the branch can say what it executed.** All 24 of its records are `captured`, and the
   fingerprints of the trials agree in each. The other three builds have no capture: 16 records each hold the plan
   they show for a stream, and the 8 of `session_count` and `pattern_count` are `unavailable`.
-- **[Plans of `main` against `v0.1.0`](executed/plans-v0.1.0.md)**: only `sort_tail` differs. `v0.1.0` sorts,
-  `main` uses `TailExec`, which is what #582 changed. **[Against the branch](executed/plans-branch.md)** no plan of a stream differs.
+- **[Plans of `main` against `v0.1.0`](executed/plans-v0.1.0.md)**: only `sort_tail` differs. Both sort the
+  whole input once. `v0.1.0` does it as a `TopK` with a fetch of every row and skips to the last 5 with `GlobalLimitExec`;
+  `main` keeps the last 5 with `TailExec`, whose sorted input has no fetch. That is what #582 changed.
+  **[Against the branch](executed/plans-branch.md)** no plan of a stream differs.
 - **Requested is not observed.** Pinned to 4 partitions, `pattern_count` ran 10 tasks on 8 threads:
   its direct reader uses the whole pool. The default layout asks for 8, and `group_sum_10k` returned rows from 2 at most.
 - **Aggregation.** `group_sum` runs as `Partial` and `FinalPartitioned` with a hash exchange between them. At 4 partitions

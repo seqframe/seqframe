@@ -11,6 +11,7 @@ import contextlib
 import copy
 import json
 import sys
+from collections import Counter
 from contextlib import closing
 from pathlib import Path
 
@@ -166,6 +167,36 @@ def test_every_structural_field_counts_and_no_measurement_does(path):
         changed = copy.deepcopy(nodes)
         changed[2][field] = None
         assert plans.plan_fingerprint(changed) == whole, field
+
+
+def tail_of_a_tail(t):
+    return t.sort("v").tail(9).filter(lambda r: r.k > 1).tail(5)
+
+
+@pytest.mark.parametrize(
+    ("build", "tails"),
+    [(totals, 0), (lambda t: t.sort("v").tail(5), 1), (tail_of_a_tail, 2)],
+    ids=["group", "tail", "tail_of_a_tail"],
+)
+def test_the_text_of_a_plan_has_the_operators_of_its_tree(path, build, tails):
+    """``TailExec`` prints its input's plan on its own line, where a count of lines does not see it."""
+    execution = executed(path, build)
+    names = Counter(node["name"] for node in execution["nodes"])
+    assert names["TailExec"] == tails
+    assert plans.text_operators(execution["physical_plan"]) == names
+
+
+@pytest.mark.parametrize("literal", ["a <- b", "a\nb"])
+def test_operators_are_not_counted_in_a_text_a_literal_cuts(literal):
+    t = seqframe.SeqFrame.from_arrow(pa.table({"s": ["a", literal]})).filter(lambda r: r.s == literal).tail(1)
+    text = t._explain_pipeline()["physical_plan"]
+    assert "a <- b" in text  # A tail also prints a line break this way.
+    assert plans.text_operators(text) is None
+
+
+@pytest.mark.parametrize("text", ["TailExec: n=5", "FilterExec: s@0 = a\nb\n  DataSourceExec: x", "no plan"])
+def test_operators_are_not_counted_in_a_text_that_does_not_show_them(text):
+    assert plans.text_operators(text) is None
 
 
 def test_the_order_concurrent_inputs_were_seen_in_does_not_count():
@@ -893,6 +924,40 @@ def test_a_build_that_only_shows_plans_is_compared_by_their_text(saved):
     ]
 
 
+def shown_by_old(saved, text):
+    """Diagnostics whose ``old``, which only shows plans, shows this one for ``sort_tail_10k``."""
+    value = copy.deepcopy(saved)
+    record_of(value, "old", "sort_tail_10k").update(physical_plan=text, text_fingerprint=plans.text_fingerprint(text))
+    return rows_of(reread(value))["equivalent", "sort_tail_10k"]
+
+
+def test_a_sort_inside_a_tail_is_not_an_added_one(saved):
+    """What ``v0.1.0`` plans, against ``TailExec``: both sort once, and only the older one asks for every row by fetch."""
+    row = shown_by_old(
+        saved,
+        """\
+ProjectionExec: expr=[id@0 as id, value@1 as value]
+  StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST]
+    GlobalLimitExec: skip=9995, fetch=5
+      SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], fetch=10000
+        SortExec: TopK(fetch=10000), expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true]
+          StreamingTableExec: partition_sizes=2, projection=[id, value, __package_position_0]""",
+    )
+    assert (row["status"], row["basis"]) == ("plan_changed", "text")
+    changed = row["changes"]["operators"]
+    assert changed["removed"] == {"GlobalLimitExec": 1}
+    assert changed["added"]["TailExec"] == 1
+    assert not changed["added"].keys() & {"SortExec", "SortPreservingMergeExec", "StreamingTableExec"}
+    assert any("TopK(fetch=10000)" in line for line in row["changes"]["text"])
+
+
+def test_a_text_that_cannot_be_counted_is_still_compared(saved):
+    row = shown_by_old(saved, "TailExec: n=5, input=[FilterExec: s@1 = a <- b <- DataSourceExec: partitions=1]")
+    assert (row["status"], row["changes"]["operators"]) == ("plan_changed", None)
+    assert diagnostics._in_short(row) == "operators not counted, see the text"
+    assert row["changes"]["text"]
+
+
 def test_trials_that_ran_two_plans_are_unstable(saved):
     value = json.loads(as_new(saved).data)
     record_of(value, "old", "group_sum_10k")["trial_fingerprints"][0] = "0" * 64
@@ -909,9 +974,41 @@ def test_plans_for_other_questions_are_not_compared(saved):
 
     rows = rows_of(as_new(saved, change))
     assert rows["equivalent", "group_sum_10k"]["reasons"] == ["dataset_sha256 differs"]
-    assert rows["equivalent", "sort_tail_10k"]["reasons"] == ["the engine layout differs"]
+    assert rows["equivalent", "sort_tail_10k"]["status"] == "not_comparable"
+    assert rows["equivalent", "sort_tail_10k"]["reasons"] == ["pinned target_partitions differs: 3 against 2"]
     # In the defaults lane a build's layout is part of the answer.
     assert rows["defaults", "sort_tail_10k"]["status"] == "same_plan"
+
+
+@pytest.mark.parametrize("name", record.LAYOUT)
+def test_builds_with_other_defaults_are_compared_at_the_same_pin(saved, name):
+    def change(r):
+        r["engine"][f"default_{name}"] = 12345
+        if r["lane"] == "defaults":
+            r["engine"][name] = 12345
+
+    rows = rows_of(as_new(saved, change))
+    ours = record_of(saved, "new", "group_sum_10k")["engine"][f"default_{name}"]
+    for lane in record.LANES:
+        row = rows[lane, "group_sum_10k"]
+        assert (row["status"], row["reasons"]) == ("same_plan", [f"default {name} differs: 12345 against {ours}"])
+
+
+@pytest.mark.parametrize("name", record.LAYOUT)
+def test_builds_at_another_pin_are_not_compared_though_their_defaults_agree(saved, name):
+    rows = rows_of(as_new(saved, lambda r: r["engine"].update({name: 3}) if r["lane"] == "equivalent" else None))
+    ours = record_of(saved, "new", "group_sum_10k")["engine"][name]
+    row = rows["equivalent", "group_sum_10k"]
+    assert (row["status"], row["reasons"]) == ("not_comparable", [f"pinned {name} differs: 3 against {ours}"])
+
+
+def test_a_layout_nobody_recorded_is_no_equal_pin(saved):
+    value = json.loads(as_new(saved).data)
+    for label in ("old", "new"):
+        record_of(value, label, "group_sum_10k")["engine"] = None
+    row = rows_of(reread(value))["equivalent", "group_sum_10k"]
+    assert row["status"] == "not_comparable"
+    assert row["reasons"] == [f"pinned {name} is not recorded for both" for name in sorted(record.LAYOUT)]
 
 
 def test_the_plan_diff_says_nothing_about_speed(saved):

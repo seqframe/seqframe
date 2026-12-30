@@ -47,6 +47,11 @@ _VOLATILE = (
 )
 # ``__common_expr_7``: the number is a counter of the session, so it depends on what ran before.
 _GENERATED = re.compile(r"\b(__[A-Za-z]\w*?_)(\d+)\b")
+# How a line of a plan's text starts: with the operator's name, alone or before its details.
+_OPERATOR = re.compile(r"(\w+Exec)(?=$|[:,\s])")
+# ``tail`` holds its input's plan instead of having it as a child, and prints it on its own line (``src/ops/tail.rs``).
+_TAIL_INPUT = re.compile(r"TailExec: n=\d+, input=\[")
+_TAIL_EDGE = " <- "
 
 
 def normalizer(inputs: Iterable[str]) -> Callable[[Any], Any]:
@@ -202,6 +207,27 @@ def plan_fingerprint(nodes: list[dict[str, Any]]) -> str:
 def text_fingerprint(text: str) -> str:
     """The digest of a normalized plan's text, for builds that give nothing else."""
     return _digest(text)
+
+
+def text_operators(text: str) -> Counter[str] | None:
+    """How often each operator is in a plan's text, with those ``TailExec`` prints inside its own line.
+
+    ``None`` if a part of the text does not start as an operator does. A line
+    break or an arrow in a literal of the query cuts a line in two, and a
+    count of what is left would name operators that did not change.
+    """
+    names: Counter[str] = Counter()
+    for line in text.splitlines():
+        parts = line.split(_TAIL_EDGE) if _TAIL_INPUT.match(line.lstrip()) else [line]
+        for part in map(str.strip, parts):
+            while held := _TAIL_INPUT.match(part):  # The input of a tail can start with another.
+                names["TailExec"] += 1
+                part = part[held.end() :]
+            operator = _OPERATOR.match(part)
+            if operator is None or operator[1] == "TailExec":  # A tail that does not show its input.
+                return None
+            names[operator[1]] += 1
+    return names
 
 
 def taken(routes: list[dict[str, Any]]) -> list[list[Any]]:

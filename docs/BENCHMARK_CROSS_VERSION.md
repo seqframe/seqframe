@@ -431,13 +431,17 @@ as `v0.1.0`, gives a `planned` record from `_explain_pipeline()` or
 `explain_plan()`: the text of a stream's plan, without metrics or routes. A
 scalar plans inside its call, so its record is `unavailable`. A diff
 against such a build compares only the text both sides can show, and says so (`text` under "Compared").
+It counts the operators in that text, including those of the plan that `TailExec` prints
+inside its own line. If a part of the text does not start with an operator's name, as when a
+literal of the query holds a line break, none are counted (`operators` is `null`) and the diff of the texts remains.
 
 ### Plan diffs
 
 A row is `same_plan`, `plan_changed`, `route_changed` (another reader outcome or
 another set of executions), `unstable`, `not_comparable` (other data,
-contract, suite or pin) or `unavailable`. A changed row lists the operators added and
-removed, the fields that differ where the operators are the same, and a diff of the texts.
+contract, suite or pin) or `unavailable`. In the equivalent lane the partitions and
+batch size the builds ran at must agree; builds whose own defaults differ are still compared, with a note.
+A changed row lists the operators added and removed, the fields that differ where the operators are the same, and a diff of the texts.
 
 The diff is advisory (`"advisory": true`): it holds no timing and no
 threshold, and the exit status does not depend on it. A changed plan can be the improvement.
