@@ -11,6 +11,7 @@ import contextlib
 import copy
 import json
 import sys
+import tracemalloc
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
@@ -381,6 +382,34 @@ def test_an_input_that_misses_a_partition_is_not_its_distribution():
     assert plans.aggregations(execution)[-1]["rows_in_skew"] is None
 
 
+@pytest.mark.parametrize(
+    "reported",
+    [
+        {"1": [0, None], "2": [1, None], "3": [4, None]},
+        {"0": [0, None], "1": [0, None], "2": [1, None]},
+        {"all": [5, None]},
+        {"0": [0, None], "1": [0, None], "2": [1, None], "all": [4, None]},
+        {"0": [0, None], "1": [0, None], "2": [1, None], "4": [4, None]},
+        {"0": [0, None], "1": [0, None], "2": [1, None], "3": [4, None], "4": [0, None]},
+    ],
+    ids=["no empty partition", "no busy partition", "rows of no partition", "some rows of no partition", "another partition", "one too many"],
+)
+def test_counters_that_do_not_cover_the_output_give_no_skew(path, reported):
+    execution = executed(path, totals)
+    stage = plans.aggregations(execution)[0]
+    node = execution["nodes"][stage["node"]]
+    counts = node["metrics"]["output_rows"]
+    assert node["partitions"] == 4
+    # Partitions register in the order they start.
+    counts["by_partition"] = {"3": [4, None], "0": [0, None], "2": [1, None], "1": [0, None]}
+    whole = {"partitions": 4, "max": 4, "mean": 1.25, "max_over_mean": 3.2}
+    assert plans.aggregations(execution)[0]["rows_out_skew"] == whole
+    counts["by_partition"] = reported
+    counts["combined"] = plans.combined(counts)
+    stage = plans.aggregations(execution)[0]
+    assert (stage["rows_out"], stage["rows_out_skew"]) == (counts["combined"][0], None)
+
+
 def test_an_aggregation_on_one_partition_is_planned_in_one_stage(path):
     (stage,) = plans.aggregations(executed(path, totals, partitions=1))
     assert (stage["mode"], stage["rows_in"], stage["rows_out"]) == ("Single", ROWS, 20)
@@ -730,6 +759,19 @@ def grouped_metric(value, name):
     return next(n for n in nodes if n["details"].get("mode") == "Partial")["metrics"][name]
 
 
+def skew_without_a_partition(value):
+    """Count the final stage's rows in one partition less, and state the skew of those that are left."""
+    r = record_of(value, "new", "group_sum_10k")
+    stage = r["aggregations"][0]
+    node = r["executions"][0]["nodes"][stage["node"]]
+    counts = node["metrics"]["output_rows"]["by_partition"]
+    _, (rows, _) = counts.popitem()
+    next(iter(counts.values()))[0] += rows  # So that the skew is all that changes.
+    node["active_partitions"] = plans.active_partitions(node)
+    r["parallelism"] = plans.parallelism(r["executions"], r["routes"])
+    stage["rows_out_skew"] = plans._skew(plans.by_partition(node, "output_rows"))
+
+
 EDITS = {
     "a trial without its fingerprint": (
         lambda v: record_of(v, "new", "group_sum_10k")["trial_fingerprints"].pop(0),
@@ -858,6 +900,10 @@ EDITS = {
         lambda v: record_of(v, "new", "group_sum_10k")["results"].update(captured=None),
         "captured trials do not fit",
     ),
+    "a skew over the partitions that are left": (
+        skew_without_a_partition,
+        "aggregations does not follow from its plans",
+    ),
     "a record twice": (lambda v: v["records"].append(v["records"][0]), "is there twice"),
 }
 
@@ -869,6 +915,31 @@ def test_diagnostics_that_are_not_whole_are_refused(saved, change):
     assert reread(value)["records"]
     edit(value)
     with pytest.raises(record.IncompatibleRun, match=reason):
+        reread(value)
+
+
+def test_a_partition_count_nobody_reported_costs_no_memory(saved):
+    """A few bytes of a file can claim any number of partitions, and it is read as far as its aggregates."""
+    value = copy.deepcopy(saved)
+    execution = record_of(value, "new", "group_sum_10k")["executions"][0]
+
+    def peak():
+        tracemalloc.start()
+        try:
+            stages = plans.aggregations(execution)
+            return stages, tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+
+    whole, before = peak()
+    assert all(stage["rows_in_skew"] and stage["rows_out_skew"] for stage in whole)
+    for node in execution["nodes"]:
+        if node["name"] == "AggregateExec":
+            node["partitions"] = 100_000  # Not the most a file can claim, which would take the machine with it.
+    stages, after = peak()
+    assert [(stage["rows_in_skew"], stage["rows_out_skew"]) for stage in stages] == [(None, None)] * len(whole)
+    assert after < before + 100_000  # Less than a byte for each.
+    with pytest.raises(record.IncompatibleRun, match="the fingerprint of execution 0 is not its plan's"):
         reread(value)
 
 

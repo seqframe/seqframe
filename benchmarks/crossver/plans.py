@@ -267,7 +267,7 @@ def parallelism(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) 
 
 
 def _skew(values: list[int] | None) -> dict[str, Any] | None:
-    """How unevenly rows fell on the partitions that counted them; the largest over the mean."""
+    """How unevenly rows fell on an operator's partitions, the largest over the mean, if all of them counted."""
     if values is None:
         return None
     mean = sum(values) / len(values)
@@ -277,7 +277,8 @@ def _skew(values: list[int] | None) -> dict[str, Any] | None:
 def _in_each(node: dict[str, Any], name: str, partitions: int, part: int = 0) -> list[int] | None:
     """One number of a metric in partitions 0, 1, ..., or ``None`` unless exactly these reported it."""
     values = by_partition(node, name, part)
-    if values is None:
+    # The count comes first: a saved file can claim any number of partitions, and only those it lists cost memory.
+    if values is None or len(values) != partitions:
         return None
     reported = dict(zip(node["metrics"][name]["by_partition"], values, strict=True))
     wanted = [str(p) for p in range(partitions)]
@@ -378,7 +379,7 @@ def aggregations(execution: dict[str, Any]) -> list[dict[str, Any]]:
                 "rows_out": returned,
                 "reduction": returned / read if returned is not None and read else None,
                 "rows_in_skew": _skew(rows_in_each(nodes, index)),
-                "rows_out_skew": _skew(by_partition(node, "output_rows")),
+                "rows_out_skew": _skew(_in_each(node, "output_rows", node["partitions"])),
                 "skipped_rows": metric(node, "skipped_aggregation_rows"),
                 "spill": {name: metric(node, name) for name in ("spill_count", "spilled_bytes", "spilled_rows")},
                 "exchange": _exchange(nodes, path, lower[-1] if lower else None),
