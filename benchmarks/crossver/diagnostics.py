@@ -623,7 +623,7 @@ def _changes(base: dict[str, Any], candidate: dict[str, Any], *, text_only: bool
         "operators": operators,
         "routes": routes,
         "fields": fields,
-        "text": list(difflib.unified_diff(*texts, "base", "candidate", n=1, lineterm="")),
+        "text": list(difflib.unified_diff(texts[0], texts[1], "base", "candidate", n=1, lineterm="")),
     }
 
 
