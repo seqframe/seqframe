@@ -14,6 +14,7 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -54,17 +55,17 @@ def path(tmp_path):
     return str(tmp_path / "rows.parquet")
 
 
-def captured(path, build, partitions=4):
-    with pinned_engine(target_partitions=partitions, batch_size=256):
+def captured(path, build, partitions=4, batch_size=256):
+    with pinned_engine(target_partitions=partitions, batch_size=batch_size):
         t = build(seqframe.SeqFrame.read_parquet(path))
     with capture_execution() as seen:
         pa.table(t)
     return seen
 
 
-def executed(path, build, partitions=4):
+def executed(path, build, partitions=4, batch_size=256):
     """The outer plan of a query, normalized."""
-    seen = captured(path, build, partitions)
+    seen = captured(path, build, partitions, batch_size)
     return plans.normalized(next(e for e in seen["executions"] if e["site"] == "arrow_stream"), [path])
 
 
@@ -222,6 +223,38 @@ def test_an_aggregation_says_how_it_was_split_and_how_far_each_stage_reduced(pat
     assert (exchange["rows"], exchange["preserve_order"]) == (partial["rows_out"], "false")
     assert 0 < exchange["estimated_bytes_over_unreduced"] < 1
     assert final["spill"] == {"spill_count": 0, "spilled_bytes": 0, "spilled_rows": 0}
+
+
+@pytest.mark.parametrize("keys", [100, 10_000, 300_000, 1_000_000])
+@pytest.mark.parametrize("order", ["shuffled", "sorted"])
+def test_the_counters_that_tell_aggregation_strategies_apart(tmp_path, order, keys):
+    """The table in docs/BENCHMARK_CROSS_VERSION.md, whose conclusions rest on these."""
+    n, partitions = 1_000_000, 4
+    rng = np.random.default_rng(0)
+    k = rng.permutation(n) if keys == n else rng.integers(0, keys, n)
+    k = np.sort(k) if order == "sorted" else k
+    path = str(tmp_path / "keys.parquet")
+    pq.write_table(pa.table({"k": k, "v": np.arange(n)}), path, row_group_size=n // 8)
+    build = (lambda t: totals(t.assume_sorted("k"))) if order == "sorted" else totals
+    execution = executed(path, build, partitions, batch_size=8192)
+    final, partial = plans.aggregations(execution)
+    groups = len(np.unique(k))
+    assert (final["mode"], partial["mode"], final["rows_out"]) == ("FinalPartitioned", "Partial", groups)
+    assert "SortExec" not in {node["name"] for node in execution["nodes"]}
+    assert final["exchange"]["preserve_order"] == ("true" if order == "sorted" else "false")
+    if order == "sorted":
+        assert (final["group_clustering_mode"], partial["group_clustering_mode"]) == ("Full", "Full")
+        assert groups <= partial["rows_out"] < groups + partitions  # A key is in two partitions only at a cut.
+        assert partial["skipped_rows"] is None  # Streaming never stops trying.
+    else:
+        assert partial["group_clustering_mode"] == "None"
+        if keys <= 10_000:
+            assert groups <= partial["rows_out"] <= groups * partitions
+            assert partial["skipped_rows"] == 0
+        else:
+            # Some partition reads at least a quarter of the rows, which is more than the probe needs.
+            assert partial["skipped_rows"] > 0
+            assert partial["reduction"] > 0.8
 
 
 def test_a_metric_that_changed_its_kind_leaves_the_rows_to_the_input(path):

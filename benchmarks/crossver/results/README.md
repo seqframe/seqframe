@@ -93,7 +93,7 @@ defines no single answer. `test_crossver_diagnostics.py` checks that the plan di
   its direct reader uses the whole pool. The default layout asks for 8, and `group_sum_10k` returned rows from 2 at most.
 - **Aggregation.** `group_sum` runs as `Partial` and `FinalPartitioned` with a hash exchange between them. At 4 partitions
   the partial stage turned 1,000,000 rows into 20 for 5 groups, since each worker has its own. No row was
-  skipped and nothing spilled.
+  skipped and nothing spilled. [What that says about a strategy](../../../docs/BENCHMARK_CROSS_VERSION.md#what-the-counters-say-about-an-aggregation-strategy).
 - **Capturing** changed the median wall time by -13% to +17%, which is mostly noise.
 
 What it does not show:

@@ -363,6 +363,67 @@ What was observed, such as one partition's count, cannot be checked this way: li
 
 Time to the first output and to the last row are in `timings`, per trial.
 
+### What the counters say about an aggregation strategy
+
+For #558 and #675. Two DataFusion discussions frame the choice. In
+[apache/datafusion#15002](https://github.com/apache/datafusion/issues/15002#issuecomment-2698440162) the question is whether
+sorted input can skip the partial stage. The answer there is that the stage exists to reduce what passes between cores, and
+does so for sorted input too. [apache/datafusion#23338](https://github.com/apache/datafusion/issues/23338) (open)
+says the planner always aggregates sorted input as a stream, without comparing costs. Its author measured that as up to 2.8
+times faster than hashing on one partition, and 1.3 to 2.2 times slower on eight, and blames a sort that has to
+follow the hash exchange. Those are the author's figures; nothing here repeats them.
+
+**The committed runs** aggregate unsorted input with few groups
+([foundation](../benchmarks/crossver/results/executed/diagnostics.json),
+[public](../benchmarks/crossver/results/executed-public/diagnostics.json)):
+
+| Workload | Partitions | Raw rows | Partial rows | Groups | Estimated bytes over unreduced | Final stage, `rows_in_skew` |
+|---|---|---|---|---|---|---|
+| `group_sum` | 4 | 1,000,000 | 20 | 5 | 0.015 | 3.2 |
+| `group_sum` | 8 | 1,000,000 | 40 | 5 | 0.029 | 6.4 |
+| `zone_totals_small` | 8 | 100,000 | 1,000 | 220 | 1.71 | 1.18 |
+| `zone_totals_large` | 4 | 3,066,766 | 991 | 257 | 0.016 | 1.04 |
+| `zone_totals_large` | 8 | 3,066,766 | 1,932 | 257 | 0.064 | 1.07 |
+
+- **The partial stage earns its place here**, for the reason #15002 gives: without it every raw row would cross the exchange.
+  What is left grows with groups times workers, so twice the partitions sent about twice the rows.
+- **It also hides skew.** Four of the five groups of `group_sum` hash to one partition. With the partial stage that
+  partition merges 16 rows of 20. An aggregate placed only after the exchange would get all raw rows of those four groups there.
+- **Where rows and bytes disagree, believe the rows.** `zone_totals_small` sent a hundredth of the rows and 1.7 times the
+  estimated bytes: a buffer is sized for a batch, however few rows it holds.
+- **No partial stage skipped** (`skipped_rows` is 0). The probe needs 100,000 rows in a partition and gives up above 0.8 groups per row,
+  by DataFusion's defaults. The first did not happen in the small cases, the second in none.
+
+**More groups, and sorted input**, are in no suite yet. These are counters of this checkout's build, not timings: a sum over
+1,000,000 rows at 4 partitions, the same keys shuffled and sorted. `test_the_counters_that_tell_aggregation_strategies_apart`
+repeats it; the shuffled counts can move with how the scan is shared out.
+
+| Distinct keys | Shuffled: partial rows | Skipped | Estimated bytes | Sorted: partial rows | Skipped | Estimated bytes |
+|---|---|---|---|---|---|---|
+| 100 | 400 | 0 | 0.03 | 103 | n/a | 0.0001 |
+| 10,000 | 39,999 | 0 | 0.06 | 10,003 | n/a | 0.01 |
+| 289,420 | 932,203 | 574,016 | 0.91 | 289,421 | n/a | 0.28 |
+| 1,000,000 | 1,000,000 | 574,016 | 0.97 | 1,000,000 | n/a | 0.95 |
+
+- **Sorted input makes the partial stage worth more, not less.** A key meets two workers only where the file is cut, so the
+  stage returns about one row per group. At 289,420 keys it kept 71% of the rows from the exchange, and the shuffled one 7%.
+- **Only the hash route can change its mind.** With shuffled keys the partial stage stopped aggregating after about 106,000 rows in each
+  partition. The streaming one (`group_clustering_mode` `Full`) has no such counter, so with unique keys it handled every row for
+  nothing and the final stage did it again. Avoiding that is up to the planner, and would show in `mode`, not in `skipped_rows`.
+- **The sort #23338 describes was not planned.** The exchange kept the order (`preserve_order` `true`) and no
+  `SortExec` was in the plan. Its cost is then a merge in each output partition, which these counters do not price.
+
+So: few groups per row favour two stages, sorted or not. Near one group per row, a partial stage is wasted work, which hashing
+notices and streaming does not. In between, sorted input keeps the partial stage useful for longer, and whether its
+order-preserving exchange costs more than it saves has to be timed.
+
+What this evidence cannot settle:
+
+- No run here times one strategy against another on the same data, and none covers sorted input or many groups. #558 and #675 need
+  such cases, at one partition and at several, before a strategy is chosen.
+- The exchange is between threads of one process and its bytes are estimates. Nothing spilled, so memory pressure is untested.
+- A record keeps the metrics of its last captured trial only.
+
 ### Builds from before the capture
 
 The capture is `seqframe._testing.capture_execution`. A build without it, such
