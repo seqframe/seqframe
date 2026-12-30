@@ -395,12 +395,12 @@ def render(diff: dict[str, Any]) -> str:
 
 # --- Export -------------------------------------------------------------------
 
-# What no build reports yet, by the name a consumer would look for.
+# What a run does not hold, by the name a consumer would look for. The timed processes observe nothing.
 MISSING = {
     "physical_planning_s": "DataFusion plans when the terminal runs, so this time is inside execute_s",
-    "operator_metrics": "the engine does not return per-operator rows, time or spills",
-    "kernel": "whether a specialized kernel ran, and why it declined, is not reported",
-    "bytes_read": "neither the engine nor the harness counts storage reads",
+    "operator_metrics": "not part of a run: `cli.py diagnose` captures rows, time and spills per operator, where the build can say",
+    "kernel": "not part of a run: `cli.py diagnose` captures which direct reader ran or declined, where the build can say",
+    "bytes_read": "not part of a run: `cli.py diagnose` captures the scans' own counters, where the build can say",
 }
 
 

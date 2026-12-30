@@ -135,8 +135,7 @@ pub fn create_cursor(df: DataFrame, path: String) -> Result<SeqFrameCursor, SeqF
         let arrow_schema = crate::SeqFrameTable::schema_from_df(df.schema());
 
         // Execute as stream
-        let stream = df
-            .execute_stream()
+        let stream = crate::capture::stream(df, "cursor")
             .await
             .map_err(|e| SeqFrameError::Runtime(format!("Failed to create stream: {}", e)))?;
 

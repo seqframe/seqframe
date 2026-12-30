@@ -123,9 +123,11 @@ fn snapshot_single_partition(
     // Positions count rows in table order.
     let df = table.ordered_df()?;
     let plan_schema = Arc::clone(df.schema().inner());
-    let batches = RUNTIME.block_on(df.collect()).map_err(|e| {
-        SeqFrameError::Runtime(format!("Failed to collect for position snapshot: {}", e))
-    })?;
+    let batches = RUNTIME
+        .block_on(crate::capture::collect(df, "position_snapshot"))
+        .map_err(|e| {
+            SeqFrameError::Runtime(format!("Failed to collect for position snapshot: {}", e))
+        })?;
 
     // A zero-row plan can collect to no batches: the snapshot then has the
     // plan's schema, so the result is a zero-row table, not NoData.
@@ -390,7 +392,7 @@ pub fn is_subset_impl(
     let missing = detached(py, || {
         let anti = semi_anti_on_keys(table1, table2, &compare_cols, JoinType::LeftAnti)?;
         RUNTIME
-            .block_on(anti.count())
+            .block_on(crate::capture::count(anti, "is_subset"))
             .map_err(|e| SeqFrameError::Runtime(format!("Subset count failed: {}", e)))
     })?;
     Ok(missing == 0)

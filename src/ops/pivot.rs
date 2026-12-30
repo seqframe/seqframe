@@ -153,9 +153,14 @@ fn discover_pivot_columns(df: &DataFrame, pivot_col: &str) -> Result<PivotColumn
                     SeqFrameError::Runtime(format!("Failed to get distinct values: {}", e))
                 })?;
 
-            let batches = distinct_df.collect().await.map_err(|e| {
-                SeqFrameError::Runtime(format!("Failed to collect distinct pivot values: {}", e))
-            })?;
+            let batches = crate::capture::collect(distinct_df, "pivot_values")
+                .await
+                .map_err(|e| {
+                    SeqFrameError::Runtime(format!(
+                        "Failed to collect distinct pivot values: {}",
+                        e
+                    ))
+                })?;
 
             let mut columns = PivotColumns::new();
             for batch in &batches {

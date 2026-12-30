@@ -166,8 +166,8 @@ pub fn asof_join_impl(
     // raised, as when they ran one after the other.
     let (left_ordered, right_ordered) = (table.ordered_df()?, other.ordered_df()?);
     let (left_result, right_result) = RUNTIME.block_on(futures_util::future::join(
-        left_ordered.collect(),
-        right_ordered.collect(),
+        crate::capture::collect(left_ordered, "asof_left"),
+        crate::capture::collect(right_ordered, "asof_right"),
     ));
     let left_batches = left_result.map_err(SeqFrameError::collect)?;
     let right_batches = right_result.map_err(SeqFrameError::collect)?;

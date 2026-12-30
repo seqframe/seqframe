@@ -678,7 +678,8 @@ impl TableProvider for TableOrder {
             .iter()
             .map(|&i| Expr::Column(Column::new_unqualified(self.schema.field(i).name())))
             .collect::<Vec<_>>();
-        let (state, plan) = df.select(columns)?.into_parts();
+        let (mut state, plan) = df.select(columns)?.into_parts();
+        crate::capture::inherit(session.config(), &mut state);
         let schema = Arc::new(self.schema.project(&indices)?);
         let hub = Arc::new(Hub {
             source: Positioned {
@@ -726,6 +727,7 @@ impl Positioned {
         let plan = self.plan.clone();
         let rows = stream::once(async move {
             let physical = state.create_physical_plan(&plan).await?;
+            crate::capture::record_inherited(&state, "sort_input", &physical);
             // An operator with several inputs can return one partition per
             // input, in their order (`in_table_order`): read them in turn.
             let partitions = execute_stream_partitioned(physical, state.task_ctx())?;
@@ -936,7 +938,10 @@ pub fn assume_sorted_impl(
     // Ordering clones the plan, which recurses through its expressions.
     let batches = detached(py, || {
         RUNTIME
-            .block_on(in_table_order(table)?.collect_partitioned())
+            .block_on(crate::capture::collect_partitioned(
+                in_table_order(table)?,
+                "assume_sorted",
+            ))
             .map(|partitions| partitions.into_iter().flatten().collect::<Vec<_>>())
             .map_err(|e| {
                 SeqFrameError::Runtime(format!("Failed to collect data for assume_sorted: {}", e))

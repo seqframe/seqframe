@@ -338,7 +338,9 @@ impl TableProvider for TailSource {
             .iter()
             .map(|&i| read.iter().position(|&r| r == i))
             .collect();
-        let df = DataFrame::new(self.state.clone(), (*self.plan).clone());
+        let mut state = self.state.clone();
+        crate::capture::inherit(session.config(), &mut state);
+        let df = DataFrame::new(state, (*self.plan).clone());
         let df = if read.iter().copied().eq(0..width) {
             df
         } else {
@@ -477,6 +479,11 @@ impl TailExec {
     /// The input plan, for the pipeline diagnostics' walk of the plan.
     pub(crate) fn input(&self) -> &Arc<dyn ExecutionPlan> {
         &self.input
+    }
+
+    /// How many rows it keeps.
+    pub(crate) fn n(&self) -> usize {
+        self.n
     }
 
     /// Whether reading the input can raise what an expression of it raises,
