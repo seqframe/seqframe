@@ -278,12 +278,23 @@ impl Workers {
     }
 
     /// To be called by each part, on the thread that works on it.
+    #[inline]
     pub(crate) fn mark(&self) {
         if let Some(capture) = &self.0 {
-            let mut workers = lock(&capture.workers);
-            workers.0 += 1;
-            workers.1.insert(rayon::current_thread_index());
+            capture.mark_worker();
         }
+    }
+}
+
+impl Capture {
+    /// Kept out of line, so that a reader's closure holds only the test for a
+    /// capture and compiles as it would without one.
+    #[cold]
+    #[inline(never)]
+    fn mark_worker(&self) {
+        let mut workers = lock(&self.workers);
+        workers.0 += 1;
+        workers.1.insert(rayon::current_thread_index());
     }
 }
 
