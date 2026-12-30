@@ -607,7 +607,9 @@ mod tests {
         let (rows, seen) = captured(|| RUNTIME.block_on(collect(sorted, "t")).expect("collect"));
         assert_eq!(rows.iter().map(RecordBatch::num_rows).sum::<usize>(), 2);
         let nodes = &seen.executions[0].nodes;
-        let sort = nodes.iter().find(|n| n.name == "SortExec").expect("a sort");
+        // A sort with a fetch calls itself `SortExec(TopK)`.
+        let is_sort = |n: &&Node| n.name.starts_with("SortExec");
+        let sort = nodes.iter().find(is_sort).expect("a sort");
         assert_eq!(sort.fetch, Some(2));
         assert_eq!(sort.output_ordering[0].descending, Some(true));
         assert_eq!(sort.output_ordering[0].nulls_first, Some(true));
