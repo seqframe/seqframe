@@ -1,0 +1,144 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2",
+  "wheel_sha256": "35b5c04252e1376b0c5ff474c4d274ac43ec1786961851fae3dec2eb5835bb15",
+  "diagnostics_sha256": "ed40b73aec9116bbd0f08fa2c618a2679d3dd306b21f4d999282892ae01e9390",
+  "run_sha256": "d6b71c9ae7a7d2544ddf47a23d72537f5fd66ea116b5c9dd496443f4ff5ef4f2"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2",
+  "wheel_sha256": "35b5c04252e1376b0c5ff474c4d274ac43ec1786961851fae3dec2eb5835bb15",
+  "diagnostics_sha256": "ed40b73aec9116bbd0f08fa2c618a2679d3dd306b21f4d999282892ae01e9390",
+  "run_sha256": "d6b71c9ae7a7d2544ddf47a23d72537f5fd66ea116b5c9dd496443f4ff5ef4f2"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "long_trips_small",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "zone_totals_small",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "zone_runs_small",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "long_trips_large",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "zone_totals_large",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "zone_runs_large",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "long_trips_small",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "zone_totals_small",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "zone_runs_small",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "long_trips_large",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "zone_totals_large",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "zone_runs_large",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  }
+ ]
+}

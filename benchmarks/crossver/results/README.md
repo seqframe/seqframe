@@ -5,8 +5,8 @@ Each directory holds a run with every raw sample, and the diffs computed from
 it; `test_crossver_benchmark.py` checks that the diffs are what the runs give.
 How to read them: [BENCHMARK_CROSS_VERSION.md](../../../docs/BENCHMARK_CROSS_VERSION.md).
 
-`executed` was measured with the current worker. The other raw files retain the earlier worker digests (`a5295552f38f5e36` for
-foundation, `8820f38503608923` for public). That worker digested each result
+`executed` and `executed-public` were measured with the current worker. The other raw files
+retain the earlier worker digests (`a5295552f38f5e36` for foundation, `8820f38503608923` for public). That worker digested each result
 between trials, so later RSS peaks can include memory retained by validation.
 It also timed grouped scalar planning inside execution, let a probe run before
 `setup_s` in some builds only, and accepted float sums within 1e-9 where the
@@ -102,8 +102,6 @@ What it does not show:
   [The same build twice](executed/diff-main-again.md) differs by up to 12% in paired wall time.
 - **`pattern_count` took [1.087 and 1.076 times](executed/diff-branch.md) as long on the branch** as on `main` at
   1,000,000 rows, in the equivalent and the defaults lane, against 0.979 and 1.008 for the same build twice. The cause is not established.
-- **There is no run of the public suite.** The catalog commit it pins was not available where this was measured:
-  `error: taxi-small-original: the store lacks the catalog commit 25fb468bf3ab29dc8d591b4b6da779b7bf3bc969; name a clone with --catalog`.
 - The capture is newer than `main` and `v0.1.0`, so their direct readers and metrics are not known.
 
 ```bash
@@ -113,6 +111,40 @@ python benchmarks/crossver/cli.py run --subject main=commit:857a7f913a81c3e600a6
 python benchmarks/crossver/cli.py diagnose OUT/run.json --out OUT
 # The committed diffs again, from the committed files
 python benchmarks/crossver/cli.py plans benchmarks/crossver/results/executed/diagnostics.json --base main --candidate branch
+```
+
+## `executed-public`: what each build ran on public data
+
+The public half of the evidence for #671, measured on 2026-12-30 with the same four wheels as `executed`, in 4 blocks
+of the public suite. The data is release `v0.2.0` of the catalog at the commit the suite pins; the prepared files were
+downloaded from the release and have the digests its manifest states. All 192 results are valid.
+
+- **`zone_runs` does not use the direct reader.** On the branch the route `parquet_group_count` is `not_eligible`
+  ("the predicate has no fused form") in all 4 records. A window in one partition reads the file through a
+  `SortPreservingMergeExec` that takes the order `assume_sorted` declares; nothing sorts. The file is sorted and the
+  query is a group count, so neither says which route ran.
+- **`zone_runs` takes [2.6 to 3.2 times](executed-public/diff-v0.1.0.md) as long on `v0.1.0`** as on `main`, and up to
+  4.1 times the peak RSS at 3,066,766 rows. #578 replaced the evaluator in between, which fits, but neither build can say
+  what it executed, so the diagnostics do not show it. The other wall ratios are within 9% of 1.
+- **[The branch](executed-public/diff-branch.md) is within 5% of `main`**, as is [the same build twice](executed-public/diff-main-again.md).
+- **[No plan of a stream differs](executed-public/plans-v0.1.0.md)** between `main`, the branch and `v0.1.0`, compared as text.
+  The 12 records of the branch are `captured`, with one fingerprint per record; of the others,
+  the 12 of `zone_runs` are `unavailable`.
+- **Aggregation.** At 4 partitions the partial stage of `zone_totals_large` turned 3,066,766 rows into 991 for 257 zones, and
+  at 8 into 1,932: the zones straddle the workers. No row was skipped and nothing spilled.
+- **Capturing** changed the median wall time by -6% to +5%.
+
+It is the second run. The first was set aside for its `other_cpu_cores`, not its ratios: something else on the host used
+up to 7.3 cores for most of its last two blocks. The rule for the next one was fixed before it started: at most 5% of
+the processes beside more than one busy core. It had none, and at most 0.9.
+
+The capture is newer than `main` and `v0.1.0`, so their routes and metrics are not known here either.
+
+```bash
+python benchmarks/crossver/cli.py run --suite public --subject main=commit:857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2 \
+  --subject main-again=commit:857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2 \
+  --subject branch=commit:da9813d4dce3e24d548b8bbaf50f9f1fcb1744e7 --subject v0.1.0=tag:v0.1.0 --blocks 4 --out OUT
+python benchmarks/crossver/cli.py diagnose OUT/run.json --out OUT
 ```
 
 ## `broken-inputs`: wheels, good and broken
