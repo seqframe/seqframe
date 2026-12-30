@@ -1,0 +1,376 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2",
+  "wheel_sha256": "35b5c04252e1376b0c5ff474c4d274ac43ec1786961851fae3dec2eb5835bb15",
+  "diagnostics_sha256": "4dc79d622bc48fbf4828116ebbf433f80803f28e02b38087c86ed75e469c1ace",
+  "run_sha256": "6612ae6bcbc0c96447389b10ce6835341b5cbc974b6fa59d13372ed96dca181b"
+ },
+ "candidate": {
+  "label": "v0.1.0",
+  "commit": "7c268b64e9f0307d2b22257211ba2db4a405fa1f",
+  "wheel_sha256": "a14d47ce7b4eda2aae76c5f28fdbd89f1a2f2f805cd97108013a361c00973969",
+  "diagnostics_sha256": "4dc79d622bc48fbf4828116ebbf433f80803f28e02b38087c86ed75e469c1ace",
+  "run_sha256": "6612ae6bcbc0c96447389b10ce6835341b5cbc974b6fa59d13372ed96dca181b"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "filter_project",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "window_lag",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "group_sum",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "sort_tail",
+   "status": "plan_changed",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": {
+    "operators": {
+     "added": {
+      "GlobalLimitExec": 1,
+      "SortExec": 1,
+      "SortPreservingMergeExec": 1,
+      "StreamingTableExec": 1
+     },
+     "removed": {
+      "CooperativeExec": 1,
+      "TailExec": 1
+     }
+    },
+    "routes": null,
+    "fields": null,
+    "text": [
+     "--- base",
+     "+++ candidate",
+     "@@ -2,3 +2,5 @@",
+     "   StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST]",
+     "-    CooperativeExec",
+     "-      TailExec: n=5, input=[ProjectionExec: expr=[id@0 as id, value@1 as value] <- StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortExec: expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true] <- StreamingTableExec: partition_sizes=4, projection=[id, value, __package_position_0]]",
+     "+    GlobalLimitExec: skip=999995, fetch=5",
+     "+      SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], fetch=1000000",
+     "+        SortExec: TopK(fetch=1000000), expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true]",
+     "+          StreamingTableExec: partition_sizes=4, projection=[id, value, __package_position_0]"
+    ]
+   }
+  },
+  {
+   "lane": "equivalent",
+   "workload": "session_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "pattern_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "filter_project_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "window_lag_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "group_sum_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "sort_tail_10k",
+   "status": "plan_changed",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": {
+    "operators": {
+     "added": {
+      "GlobalLimitExec": 1,
+      "SortExec": 1,
+      "SortPreservingMergeExec": 1,
+      "StreamingTableExec": 1
+     },
+     "removed": {
+      "CooperativeExec": 1,
+      "TailExec": 1
+     }
+    },
+    "routes": null,
+    "fields": null,
+    "text": [
+     "--- base",
+     "+++ candidate",
+     "@@ -2,3 +2,5 @@",
+     "   StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST]",
+     "-    CooperativeExec",
+     "-      TailExec: n=5, input=[ProjectionExec: expr=[id@0 as id, value@1 as value] <- StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortExec: expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true] <- StreamingTableExec: partition_sizes=4, projection=[id, value, __package_position_0]]",
+     "+    GlobalLimitExec: skip=9995, fetch=5",
+     "+      SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], fetch=10000",
+     "+        SortExec: TopK(fetch=10000), expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true]",
+     "+          StreamingTableExec: partition_sizes=4, projection=[id, value, __package_position_0]"
+    ]
+   }
+  },
+  {
+   "lane": "equivalent",
+   "workload": "session_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "pattern_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "filter_project",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "window_lag",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "group_sum",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "sort_tail",
+   "status": "plan_changed",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": {
+    "operators": {
+     "added": {
+      "GlobalLimitExec": 1,
+      "SortExec": 1,
+      "SortPreservingMergeExec": 1,
+      "StreamingTableExec": 1
+     },
+     "removed": {
+      "CooperativeExec": 1,
+      "TailExec": 1
+     }
+    },
+    "routes": null,
+    "fields": null,
+    "text": [
+     "--- base",
+     "+++ candidate",
+     "@@ -2,3 +2,5 @@",
+     "   StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST]",
+     "-    CooperativeExec",
+     "-      TailExec: n=5, input=[ProjectionExec: expr=[id@0 as id, value@1 as value] <- StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortExec: expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true] <- StreamingTableExec: partition_sizes=8, projection=[id, value, __package_position_0]]",
+     "+    GlobalLimitExec: skip=999995, fetch=5",
+     "+      SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], fetch=1000000",
+     "+        SortExec: TopK(fetch=1000000), expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true]",
+     "+          StreamingTableExec: partition_sizes=8, projection=[id, value, __package_position_0]"
+    ]
+   }
+  },
+  {
+   "lane": "defaults",
+   "workload": "session_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "pattern_count",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "filter_project_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "window_lag_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "group_sum_10k",
+   "status": "same_plan",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "sort_tail_10k",
+   "status": "plan_changed",
+   "basis": "text",
+   "reasons": [
+    "only the text of the plans was compared: a build cannot say what it executed"
+   ],
+   "changes": {
+    "operators": {
+     "added": {
+      "GlobalLimitExec": 1,
+      "SortExec": 1,
+      "SortPreservingMergeExec": 1,
+      "StreamingTableExec": 1
+     },
+     "removed": {
+      "CooperativeExec": 1,
+      "TailExec": 1
+     }
+    },
+    "routes": null,
+    "fields": null,
+    "text": [
+     "--- base",
+     "+++ candidate",
+     "@@ -2,3 +2,5 @@",
+     "   StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST]",
+     "-    CooperativeExec",
+     "-      TailExec: n=5, input=[ProjectionExec: expr=[id@0 as id, value@1 as value] <- StableOrderExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST] <- SortExec: expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true] <- StreamingTableExec: partition_sizes=8, projection=[id, value, __package_position_0]]",
+     "+    GlobalLimitExec: skip=9995, fetch=5",
+     "+      SortPreservingMergeExec: [value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], fetch=10000",
+     "+        SortExec: TopK(fetch=10000), expr=[value@1 ASC NULLS LAST, id@0 ASC NULLS LAST, __package_position_0@2 ASC NULLS LAST], preserve_partitioning=[true]",
+     "+          StreamingTableExec: partition_sizes=8, projection=[id, value, __package_position_0]"
+    ]
+   }
+  },
+  {
+   "lane": "defaults",
+   "workload": "session_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "defaults",
+   "workload": "pattern_count_10k",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: a scalar plans and runs inside its call, and the build has no execution capture",
+    "candidate: a scalar plans and runs inside its call, and the build has no execution capture"
+   ],
+   "changes": null
+  }
+ ]
+}

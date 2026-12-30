@@ -731,6 +731,31 @@ def test_the_plan_diff_says_nothing_about_speed(saved):
     assert not any(word in json.dumps(diff) for word in ("wall_s", "timings", "over_plain", "elapsed"))
 
 
+# --- The committed diagnostics ------------------------------------------------
+
+COMMITTED = sorted((BENCHMARKS / "crossver" / "results").glob("*/diagnostics.json"))
+
+
+@pytest.mark.parametrize("path", COMMITTED, ids=lambda p: p.parent.name)
+def test_the_committed_diagnostics_are_whole_and_explain_the_run_beside_them(path):
+    found, run = diagnostics.read(path), record.Run((path.parent / "run.json").read_bytes())
+    assert (found["run_sha256"], found["suite_sha256"]) == (run.sha256, run["suite"]["sha256"])
+    for r in found["records"]:
+        assert r["wheel_sha256"] == run.subject(r["subject"])["wheel_sha256"]
+        assert r["dataset_sha256"] == run["suite"]["datasets"][r["dataset"]]["sha256"]
+
+
+@pytest.mark.parametrize("path", COMMITTED, ids=lambda p: p.parent.name)
+def test_the_committed_plan_diffs_are_what_their_diagnostics_give(path):
+    found = diagnostics.read(path)
+    saved_diffs = sorted(path.parent.glob("plans-*.json"))
+    assert saved_diffs
+    for diff_path in saved_diffs:
+        diff = json.loads(diff_path.read_text())
+        assert diagnostics.compare_plans(found, diff["base"]["label"], found, diff["candidate"]["label"]) == diff
+        assert diff_path.with_suffix(".md").read_text() == diagnostics.render(diff)
+
+
 # --- The command line ---------------------------------------------------------
 
 
