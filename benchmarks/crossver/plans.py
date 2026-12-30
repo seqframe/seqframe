@@ -274,6 +274,39 @@ def _skew(values: list[int] | None) -> dict[str, Any] | None:
     return {"partitions": len(values), "max": max(values), "mean": mean, "max_over_mean": max(values) / mean if mean else None}
 
 
+def _in_each(node: dict[str, Any], name: str, partitions: int, part: int = 0) -> list[int] | None:
+    """One number of a metric in partitions 0, 1, ..., or ``None`` unless exactly these reported it."""
+    values = by_partition(node, name, part)
+    if values is None:
+        return None
+    reported = dict(zip(node["metrics"][name]["by_partition"], values, strict=True))
+    wanted = [str(p) for p in range(partitions)]
+    return [reported[p] for p in wanted] if reported.keys() == set(wanted) else None
+
+
+def rows_in_each(nodes: list[dict[str, Any]], index: int) -> list[int] | None:
+    """The rows each partition of an aggregate read, or ``None`` if the counters do not cover them all.
+
+    A partition of an aggregate reads the same partition of its input, so what
+    the input returned there is the answer. An input that does not count leaves
+    the aggregate's own counters: ``reduction_factor`` stops where a partial
+    stage gives up, and ``skipped_aggregation_rows`` has the rest. They count
+    only if they add up to ``rows_in``.
+    """
+    node, source = nodes[index], children(nodes, index)
+    if len(source) != 1:
+        return None
+    workers = node["partitions"]
+    returned = _in_each(nodes[source[0]], "output_rows", workers)
+    if returned is not None:
+        return returned
+    read = _in_each(node, "reduction_factor", workers, 1)
+    if read is not None and "skipped_aggregation_rows" in node["metrics"]:
+        skipped = _in_each(node, "skipped_aggregation_rows", workers)
+        read = None if skipped is None else [a + b for a, b in zip(read, skipped, strict=True)]
+    return read if read is not None and sum(read) == rows_in(nodes, index) else None
+
+
 def _below(nodes: list[dict[str, Any]], index: int) -> Iterator[int]:
     """The operators under one, down to where the plan branches or ends."""
     while len(below := children(nodes, index)) == 1:
@@ -322,10 +355,6 @@ def aggregations(execution: dict[str, Any]) -> list[dict[str, Any]]:
         path = below[: below.index(lower[0])] if lower else below
         source = children(nodes, index)
         read, returned = node["rows_in"], metric(node, "output_rows")
-        # Its own count of rows read, which only some streams keep, is per worker even after an exchange.
-        per_worker = by_partition(node, "reduction_factor", 1)
-        if per_worker is None and source:
-            per_worker = by_partition(nodes[source[0]], "output_rows")
         stages.append(
             {
                 "node": index,
@@ -348,7 +377,7 @@ def aggregations(execution: dict[str, Any]) -> list[dict[str, Any]]:
                 "rows_in": read,
                 "rows_out": returned,
                 "reduction": returned / read if returned is not None and read else None,
-                "rows_in_skew": _skew(per_worker),
+                "rows_in_skew": _skew(rows_in_each(nodes, index)),
                 "rows_out_skew": _skew(by_partition(node, "output_rows")),
                 "skipped_rows": metric(node, "skipped_aggregation_rows"),
                 "spill": {name: metric(node, name) for name in ("spill_count", "spilled_bytes", "spilled_rows")},

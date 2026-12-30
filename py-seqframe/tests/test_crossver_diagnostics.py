@@ -273,6 +273,13 @@ def test_the_counters_that_tell_aggregation_strategies_apart(tmp_path, order, ke
     assert (final["mode"], partial["mode"], final["rows_out"]) == ("FinalPartitioned", "Partial", groups)
     assert "SortExec" not in {node["name"] for node in execution["nodes"]}
     assert final["exchange"]["preserve_order"] == ("true" if order == "sorted" else "false")
+    source = execution["nodes"][partial["node"] + 1]
+    read = plans.rows_in_each(execution["nodes"], partial["node"])
+    assert read == [source["metrics"]["output_rows"]["by_partition"][str(p)][0] for p in range(partitions)]
+    assert sum(read) == partial["rows_in"] == n
+    assert partial["rows_in_skew"] == plans._skew(read)
+    del source["metrics"]["output_rows"]["by_partition"]["0"]  # The aggregate's own counters say the same.
+    assert plans.rows_in_each(execution["nodes"], partial["node"]) == read
     if order == "sorted":
         assert (final["group_clustering_mode"], partial["group_clustering_mode"]) == ("Full", "Full")
         assert groups <= partial["rows_out"] < groups + partitions  # A key is in two partitions only at a cut.
@@ -288,28 +295,90 @@ def test_the_counters_that_tell_aggregation_strategies_apart(tmp_path, order, ke
             assert partial["reduction"] > 0.8
 
 
-def test_a_metric_that_changed_its_kind_leaves_the_rows_to_the_input(path):
-    """An engine could count the reduction in another way; the skew then comes from what the input returned."""
-    execution = executed(path, totals)
-    partial = next(n for n in execution["nodes"] if n["details"].get("mode") == "Partial")
-    source = execution["nodes"][execution["nodes"].index(partial) + 1]
-    metric = partial["metrics"]["reduction_factor"]
-    metric.update(kind="count", by_partition={p: [part, None] for p, (part, _) in metric["by_partition"].items()})
-    stage = plans.aggregations(execution)[-1]
-    assert stage["rows_in_skew"] == plans._skew(plans.by_partition(source, "output_rows"))
+def skipping():
+    """A plan whose partial stage gives up, over partitions that read 250,000 and 150,000 rows.
 
-
-def test_a_skip_at_run_time_is_not_a_stage_the_planner_left_out(path):
-    """Every key is its own group, so the partial stage finds nothing to reduce and stops trying."""
+    The table is dealt out in batches of 150,000, 150,000 and 100,000. One is
+    more than the probe needs, so each partition aggregates its first and the
+    busier one skips the last.
+    """
     n = 400_000
-    with pinned_engine(target_partitions=2):
+    with pinned_engine(target_partitions=2, batch_size=150_000):
         t = seqframe.SeqFrame.from_arrow(pa.table({"k": range(n), "v": range(n)}))
     with capture_execution() as seen:
         assert pa.table(totals(t)).num_rows == n
-    final, partial = plans.aggregations(plans.normalized(seen["executions"][0], []))
+    execution = plans.normalized(seen["executions"][0], [])
+    final, partial = plans.aggregations(execution)
+    return execution, final, partial
+
+
+def test_a_skip_at_run_time_is_not_a_stage_the_planner_left_out():
+    """Every key is its own group, so the partial stage finds nothing to reduce and stops trying."""
+    _, final, partial = skipping()
     assert (final["mode"], partial["mode"]) == ("FinalPartitioned", "Partial")
-    assert 0 < partial["skipped_rows"] <= n
+    assert partial["skipped_rows"] == 100_000
     assert partial["reduction"] == 1
+
+
+UNEVEN = {"partitions": 2, "max": 250_000, "mean": 200_000, "max_over_mean": 1.25}
+
+
+def test_the_rows_a_partition_skipped_count_in_its_input():
+    execution, _, partial = skipping()
+    aggregated = plans.by_partition(execution["nodes"][partial["node"]], "reduction_factor", 1)
+    assert aggregated == [150_000, 150_000]  # Which alone would look even.
+    assert plans.rows_in_each(execution["nodes"], partial["node"]) == [250_000, 150_000]
+    assert partial["rows_in_skew"] == UNEVEN
+    assert partial["rows_in_skew"]["mean"] * partial["rows_in_skew"]["partitions"] == partial["rows_in"] == 400_000
+
+
+def over_an_input_that_does_not_count():
+    """The same plan with an operator under the aggregate that passes rows on and has no metrics."""
+    execution, _, partial = skipping()
+    nodes, index = execution["nodes"], partial["node"]
+    source = nodes[index + 1]
+    for node in nodes[index + 1 :]:
+        node["parent"] += 1
+    nodes.insert(index + 1, {**source, "name": "CooperativeExec", "parent": index, "metrics": None})
+    return execution, nodes[index]["metrics"]
+
+
+def test_an_input_that_does_not_count_leaves_the_rows_to_the_aggregate():
+    execution, metrics = over_an_input_that_does_not_count()
+    assert plans.aggregations(execution)[-1]["rows_in_skew"] == UNEVEN
+    # Partitions register in the order they start, so the two counters can list them differently.
+    counts = metrics["skipped_aggregation_rows"]
+    for order in (("0", "1"), ("1", "0")):
+        counts["by_partition"] = {p: counts["by_partition"][p] for p in order}
+        assert plans.aggregations(execution)[-1]["rows_in_skew"] == UNEVEN
+
+
+@pytest.mark.parametrize(
+    "lose",
+    [
+        lambda metrics: metrics.pop("reduction_factor"),
+        lambda metrics: metrics["reduction_factor"].update(kind="count"),
+        lambda metrics: metrics["reduction_factor"]["by_partition"].pop("1"),
+        lambda metrics: metrics.pop("skipped_aggregation_rows"),
+        lambda metrics: metrics["skipped_aggregation_rows"]["by_partition"].pop("1"),
+        lambda metrics: metrics["skipped_aggregation_rows"].update(by_partition={"all": [100_000, None]}),
+    ],
+    ids=["no rows read", "another kind", "a partition's rows read", "no skipped rows", "a partition's skipped rows", "skipped rows of no partition"],
+)
+def test_counters_that_do_not_cover_the_input_give_no_skew(lose):
+    execution, metrics = over_an_input_that_does_not_count()
+    lose(metrics)
+    stage = plans.aggregations(execution)[-1]
+    assert (stage["rows_in"], stage["rows_in_skew"]) == (400_000, None)
+
+
+def test_an_input_that_misses_a_partition_is_not_its_distribution():
+    execution, _, partial = skipping()
+    nodes, index = execution["nodes"], partial["node"]
+    del nodes[index + 1]["metrics"]["output_rows"]["by_partition"]["1"]
+    assert plans.aggregations(execution)[-1]["rows_in_skew"] == UNEVEN  # From the aggregate's own counters.
+    del nodes[index]["metrics"]["reduction_factor"]
+    assert plans.aggregations(execution)[-1]["rows_in_skew"] is None
 
 
 def test_an_aggregation_on_one_partition_is_planned_in_one_stage(path):

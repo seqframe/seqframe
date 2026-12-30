@@ -356,6 +356,8 @@ What was observed, such as one partition's count, cannot be checked this way: li
   lowest aggregate below it. Both sizes are those of Arrow buffers, which
   can hold more than their rows need, so they are estimates.
 - `rows_in_skew` and `rows_out_skew`, the busiest partition over the mean, and `spill`.
+  Rows in are all rows a partition read, with those it skipped. The skew is `null` if the counters do not
+  cover every partition.
 - `skipped_rows`, the rows a partial stage passed on unaggregated because it found
   too little to reduce while it ran. That is a decision at run time. When
   the planner never split the aggregate, `mode` is `Single` or
