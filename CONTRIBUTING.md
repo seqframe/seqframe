@@ -64,6 +64,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 pyright py-seqframe/seqframe
 pyright py-seqframe/typecheck_tests
+pyright benchmarks/crossver
 ```
 
 ## Rules a change has to follow
