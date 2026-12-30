@@ -98,12 +98,17 @@ def combined_metrics(raw: list[dict[str, Any]] | None) -> dict[str, Any] | None:
             combine(pair) if None not in pair else None for pair in zip(held, new, strict=True)
         ]
     for entry in metrics.values():
-        combine = COMBINED[entry["kind"]]
-        values = list(entry["by_partition"].values())
-        entry["combined"] = None if combine is None else [
-            None if None in column else combine(column) for column in zip(*values, strict=True)
-        ]
+        entry["combined"] = combined(entry)
     return dict(sorted(metrics.items()))
+
+
+def combined(entry: dict[str, Any]) -> list[int | None] | None:
+    """A metric's values over all its partitions, or ``None`` where they do not combine."""
+    combine = COMBINED[entry["kind"]]
+    if combine is None:
+        return None
+    columns = zip(*entry["by_partition"].values(), strict=True)
+    return [None if None in column else combine(column) for column in columns]
 
 
 def metric(node: dict[str, Any], name: str) -> int | None:
@@ -135,6 +140,24 @@ def rows_in(nodes: list[dict[str, Any]], index: int) -> int | None:
     return None if not counts or None in counts else sum(c for c in counts if c is not None)
 
 
+def active_partitions(node: dict[str, Any]) -> int | None:
+    """How many partitions returned a row, or ``None`` if the operator does not count them."""
+    rows = by_partition(node, "output_rows")
+    return None if rows is None else sum(n > 0 for n in rows)
+
+
+def underived(nodes: list[dict[str, Any]]) -> Iterator[str]:
+    """The measurements of a normalized plan that do not follow from its counters and edges."""
+    for index, node in enumerate(nodes):
+        for name, entry in (node["metrics"] or {}).items():
+            if entry["combined"] != combined(entry):
+                yield f"metrics.{name}.combined of node {index}"
+        if node["rows_in"] != rows_in(nodes, index):
+            yield f"rows_in of node {index}"
+        if node["active_partitions"] != active_partitions(node):
+            yield f"active_partitions of node {index}"
+
+
 def normalized(execution: dict[str, Any], inputs: Iterable[str], scrub: Callable[[Any], Any] = lambda v: v) -> dict[str, Any]:
     """One execution without what is volatile, with its metrics combined and its fingerprint.
 
@@ -153,8 +176,7 @@ def normalized(execution: dict[str, Any], inputs: Iterable[str], scrub: Callable
     ]
     for index, node in enumerate(nodes):
         node["rows_in"] = rows_in(nodes, index)
-        rows = by_partition(node, "output_rows")
-        node["active_partitions"] = None if rows is None else sum(n > 0 for n in rows)
+        node["active_partitions"] = active_partitions(node)
     result = {**execution, "options": clean(execution["options"]), "physical_plan": text, "nodes": nodes}
     return {**result, "fingerprint": plan_fingerprint(nodes)}
 

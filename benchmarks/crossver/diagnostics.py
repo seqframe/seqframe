@@ -60,6 +60,7 @@ from .subjects import EnvironmentMismatch, InvalidInput, environment, sha256_fil
 SCHEMA = "ltseq-crossver-diagnostics/1"
 PLAN_DIFF_SCHEMA = "ltseq-crossver-plan-diff/1"
 COLLECTOR = "diagnose.py"
+KINDS = ("plain", "captured")
 
 CAPTURED, PLANNED, UNPAIRED, UNAVAILABLE = "captured", "planned", "unpaired", "unavailable"
 TIMES = ("plan_s", "execute_s", "wall_s", "cpu_s", "first_output_s")
@@ -72,8 +73,19 @@ class Unpairable(IncompatibleRun):
 # --- The definition -----------------------------------------------------------
 
 NUMBERS = _list(_maybe(AMOUNT))
+
+
+def _counted(value: Any, path: str) -> Iterator[str]:
+    """A metric's number, and the second one that only some kinds have."""
+    if not isinstance(value, list) or len(value) != 2:
+        yield f"{path} is not a pair of numbers"
+        return
+    yield from INDEX(value[0], f"{path}[0]")
+    yield from _maybe(INDEX)(value[1], f"{path}[1]")
+
+
 KEYS = _list(_fields({"expr": TEXT, "descending": _maybe(FLAG), "nulls_first": _maybe(FLAG)}), empty=True)
-METRIC = _fields({"kind": _one_of(*plans.COMBINED), "by_partition": _map(NUMBERS), "combined": _maybe(NUMBERS)})
+METRIC = _fields({"kind": _one_of(*plans.COMBINED), "by_partition": _map(_counted), "combined": _maybe(_counted)})
 NODE = _fields(
     {
         **dict.fromkeys(("name", "display", "partitioning"), TEXT),
@@ -124,8 +136,8 @@ PAIRED = {
     "contract": TEXT,
     # What was asked for: the plan's pin, or the build's own default.
     "engine": ENGINE,
-    # The digests of this process's results, each judged by the reference as the run's were.
-    "results": _list(DIGEST),
+    # The digests of the results of each kind of trial, all judged by the reference as the run's were.
+    "results": _fields({"plain": _list(DIGEST), "captured": _maybe(_list(DIGEST))}),
     "same_digests_as_run": FLAG,
     "timings": _fields({"plain": SERIES, "captured": _maybe(SERIES)}),
     # Medians of wall time: the run's own trials, and each kind of trial here over what it is read against.
@@ -171,6 +183,34 @@ DIAGNOSTICS = _fields(
 )
 
 
+# Why the parts a reader would look for are not in a ``planned`` record.
+NOT_OBSERVED = {
+    "executions": "the build has no execution capture (seqframe._testing.capture_execution), so what ran is not known",
+    "metrics": "the plan was made to be shown and did not run",
+    "routes": "the build does not say whether a direct reader ran",
+}
+
+
+def _missing(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) -> dict[str, str]:
+    """Why the parts a reader would look for are not in a ``captured`` record."""
+    missing = {}
+    if not executions:
+        missing["executions"] = "no plan was executed: a direct reader answered"
+        missing["metrics"] = "a direct reader counts its tasks and threads only"
+    if not routes:
+        missing["routes"] = "no direct reader exists for what ran"
+    return missing
+
+
+def _overhead(timings: dict[str, Any], run_wall_s: float) -> dict[str, float | None]:
+    """What each kind of trial took over what it is read against, by median wall time."""
+    walls = {kind: median(timings[kind]["wall_s"]) if timings[kind] else None for kind in KINDS}
+    return {
+        "plain_over_run": ratio(walls["plain"], run_wall_s),
+        "captured_over_plain": ratio(walls["captured"], walls["plain"]),
+    }
+
+
 def _derived(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) -> dict[str, Any]:
     """Everything of a captured record that follows from its plans and routes, so that nobody has to believe it."""
     # A stream's plan is what ``explain`` shows of the same table; a scalar's is inside its call.
@@ -180,10 +220,21 @@ def _derived(executions: list[dict[str, Any]], routes: list[dict[str, Any]]) -> 
         "text_fingerprint": shown and plans.text_fingerprint(shown),
         "parallelism": plans.parallelism(executions, routes),
         "aggregations": [{"execution": i, **a} for i, e in enumerate(executions) for a in plans.aggregations(e)],
+        "missing": _missing(executions, routes),
     }
 
 
 def _record_problems(r: dict[str, Any]) -> Iterator[str]:
+    """What a record states and its own measurements do not give."""
+    if r["status"] in (CAPTURED, PLANNED):
+        if any((r[part]["captured"] is None) == (r["status"] == CAPTURED) for part in ("results", "timings")):
+            yield f"its captured trials do not fit a {r['status']} record"
+            return
+        if any(None in series["wall_s"] for series in r["timings"].values() if series):
+            yield "a trial has no wall time"
+            return
+        overhead = _overhead(r["timings"], r["run_wall_s"])
+        yield from (f"its {name} does not follow from its timings" for name in overhead if r[name] != overhead[name])
     if r["status"] == CAPTURED:
         for i, e in enumerate(r["executions"]):
             parents = [node["parent"] for node in e["nodes"]]
@@ -192,6 +243,7 @@ def _record_problems(r: dict[str, Any]) -> Iterator[str]:
                 return
             if e["fingerprint"] != plans.plan_fingerprint(e["nodes"]):
                 yield f"the fingerprint of execution {i} is not its plan's"
+            yield from (f"{what} in execution {i} does not follow from its metrics" for what in plans.underived(e["nodes"]))
         if not r["executions"] and not r["routes"]:
             yield "it holds nothing that ran"
         derived = json.loads(json.dumps(_derived(r["executions"], r["routes"])))
@@ -200,6 +252,8 @@ def _record_problems(r: dict[str, Any]) -> Iterator[str]:
             yield "its fingerprint is not its last trial's"
     elif r["status"] == PLANNED and r["text_fingerprint"] != plans.text_fingerprint(r["physical_plan"]):
         yield "its text_fingerprint is not its plan's"
+    elif r["status"] == PLANNED and r["missing"] != NOT_OBSERVED:
+        yield "its missing is not that of a plan that was only shown"
 
 
 class Diagnostics:
@@ -268,34 +322,22 @@ def _series(trials: list[dict[str, Any]]) -> dict[str, list[Any]]:
     return {name: [t[name] for t in trials] for name in TIMES}
 
 
-def _missing(answer: dict[str, Any]) -> dict[str, str]:
-    """Why the parts of a record that a reader would look for are not there."""
-    if not answer["captures"]:
-        return {
-            "executions": "the build has no execution capture (seqframe._testing.capture_execution), so what ran is not known",
-            "metrics": "the plan was made to be shown and did not run",
-            "routes": "the build does not say whether a direct reader ran",
-        }
-    seen = answer["captures"][-1]
-    missing = {}
-    if not seen["executions"]:
-        missing["executions"] = "no plan was executed: a direct reader answered"
-        missing["metrics"] = "a direct reader counts its tasks and threads only"
-    if not seen["routes"]:
-        missing["routes"] = "no direct reader exists for what ran"
-    return missing
-
-
 def _pairing(o: dict[str, Any], mine: list[dict[str, Any]]) -> list[str]:
-    """Why an observed process did not do what the run's processes did."""
+    """Why an observed process did not do what the run's processes did.
+
+    Both kinds of its trials are judged: a time next to a wrong result is no
+    measure of what the capture costs.
+    """
     then = mine[0]
     found = [
         f"its {name} is {o.get(name)}, the run's {then.get(name)}"
         for name in ("adapter", "contract", "engine")
         if o.get(name) != then.get(name)
     ]
-    if o["status"] != then["status"]:
-        found.append(f"it is {o['status']}, the run {then['status']}: {o.get('reason') or 'no reason was given'}")
+    sides = {f"its {kind} trials are": j for kind, j in o["judged"].items()} if "judged" in o else {"it is": o}
+    for what, side in sides.items():
+        if side["status"] != then["status"]:
+            found.append(f"{what} {side['status']}, the run {then['status']}: {side.get('reason') or 'no reason was given'}")
     return found
 
 
@@ -304,20 +346,16 @@ def _observed(
 ) -> dict[str, Any]:
     """The record of a process that answered as the run's did."""
     before = {r["sha256"] for other in mine for r in other["results"]}
-    plain, captured = o["timings"]["plain"], o["timings"]["captured"]
-    walls = {"plain": median(t["wall_s"] for t in plain)} | (
-        {"captured": median(t["wall_s"] for t in captured)} if captured else {}
-    )
+    timings = {kind: _series(o["timings"][kind]) if o["timings"][kind] else None for kind in KINDS}
+    results = {kind: [r["sha256"] for r in o["results"][kind]] if kind in o["results"] else None for kind in KINDS}
     run_wall = median(v for other in mine for v in other["samples"]["wall_s"])
     record = {
         **{name: o[name] for name in ("adapter", "contract", "engine")},
-        "results": [r["sha256"] for r in o["results"]],
-        "same_digests_as_run": all(r["sha256"] in before for r in o["results"]),
-        "timings": {"plain": _series(plain), "captured": _series(captured) if captured else None},
+        "results": results,
+        "same_digests_as_run": all(digest in before for found in results.values() for digest in found or ()),
+        "timings": timings,
         "run_wall_s": run_wall,
-        "plain_over_run": ratio(walls["plain"], run_wall),
-        "captured_over_plain": ratio(walls.get("captured"), walls["plain"]),
-        "missing": _missing(o),
+        **_overhead(timings, run_wall),
     }
     if o["captures"]:
         trials = [
@@ -344,6 +382,7 @@ def _observed(
     return {
         "status": PLANNED,
         **record,
+        "missing": NOT_OBSERVED,
         "hook": o["explained"]["hook"],
         "physical_plan": text,
         "text_fingerprint": plans.text_fingerprint(text),
@@ -405,17 +444,22 @@ def collect(
                     records.append({**key, "status": UNAVAILABLE, "reasons": [why, *outcome["reasons"]]})
                     continue
                 export = session.directory / f"observed-{len(records)}.arrow"
-                request = runner.question(session, subject, name, lane, plan, source, export)
+                exports = {kind: f"{export}.{kind}" for kind in KINDS}
+                request = {**runner.question(session, subject, name, lane, plan, source, export), "exports": exports}
                 answer = session.call(pythons[label], COLLECTOR, request)
                 mine = run.observations(label, lane, name)
                 if answer["status"] == "measured":
-                    observed = {**answer, "workload": name, "export": str(export)}
+                    judged = {
+                        kind: {"workload": name, "contract": answer["contract"], "export": exports[kind], "results": results}
+                        for kind, results in answer["results"].items()
+                    }
+                    observed = {**answer, "judged": judged}
                     # DataFusion gives paths absolute; the store may be reached through a link.
                     pending.append((len(records), observed, mine, [str(source), str(source.resolve())]))
                     records.append(key)
                 else:
                     records.append({**key, "status": UNPAIRED, "reasons": _pairing(answer, mine)})
-    runner.validate(session, reference, files, [observed for _, observed, _, _ in pending])
+    runner.validate(session, reference, files, [j for _, observed, _, _ in pending for j in observed["judged"].values()])
     for index, observed, mine, inputs in pending:
         if reasons := _pairing(observed, mine):
             records[index] |= {"status": UNPAIRED, "reasons": reasons}

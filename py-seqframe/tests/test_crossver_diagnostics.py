@@ -469,18 +469,38 @@ def test_a_process_that_did_something_else_explains_nothing(bench, change):
         assert "executions" not in r and "timings" not in r
 
 
-def test_a_wrong_answer_explains_nothing(bench):
+@pytest.mark.parametrize("kind", ["plain", "captured"])
+def test_a_wrong_answer_of_either_kind_of_trial_explains_nothing(bench, monkeypatch, kind):
+    """The two kinds are timed against each other, so a wrong one leaves no overhead to report."""
     run = bench.run(("sort_tail_10k",))
+    write, spoiled = worker.write_result, []
 
-    def spoil(script, request, response):
-        if script == "diagnose.py":
-            wrong = pa.table({"id": pa.array([1], pa.int64()), "value": pa.array([1], pa.int64())})
-            worker.write_result(wrong, worker.export_path(request["export"], 0), pa)
+    def spoil(result, path, pa):
+        # One trial of the kind returns a row too few; every other result is right.
+        if path.endswith(f".{kind}.1"):
+            spoiled.append(path)
+            result = result.slice(1)
+        write(result, path, pa)
 
-    bench.answer = spoil
-    records = bench.diagnose(run)["records"]
-    assert {r["status"] for r in records} == {"unpaired"}
-    assert "it is wrong_result, the run valid" in records[0]["reasons"][0]
+    monkeypatch.setattr(worker, "write_result", spoil)
+    found = bench.diagnose(run)
+    monkeypatch.undo()
+    new, old = found.of("new"), found.of("old")
+    for r in new.values():
+        assert r["status"] == "unpaired"
+        (reason,) = r["reasons"]
+        assert reason.startswith(f"its {kind} trials are wrong_result, the run valid: trials 2: ")
+        assert "timings" not in r and "captured_over_plain" not in r
+    # A build without the capture has plain trials only.
+    assert {r["status"] for r in old.values()} == {"unpaired" if kind == "plain" else "planned"}
+    assert len(spoiled) == (4 if kind == "plain" else 2)
+
+
+def test_the_results_of_both_kinds_of_trial_are_recorded(saved):
+    new, old = (record_of(saved, label, "sort_tail_10k")["results"] for label in ("new", "old"))
+    assert new["plain"] == new["captured"] == old["plain"]
+    assert len(new["plain"]) == 1  # Both trials gave the one right answer.
+    assert old["captured"] is None
 
 
 def test_what_the_run_could_not_time_is_unavailable(bench):
@@ -515,6 +535,19 @@ def record_of(value, label, name, lane="equivalent"):
     return next(r for r in value["records"] if (r["subject"], r["workload"], r["lane"]) == (label, name, lane))
 
 
+def scan(value):
+    """The operator that reads the file, in the plan of an aggregation."""
+    nodes = record_of(value, "new", "group_sum_10k")["executions"][0]["nodes"]
+    return next(n for n in nodes if n["name"] == "DataSourceExec")
+
+
+def scan_parent(value):
+    nodes = record_of(value, "new", "group_sum_10k")["executions"][0]["nodes"]
+    parent = nodes[scan(value)["parent"]]
+    assert parent["name"] != "AggregateExec"  # Whose rows are checked through ``aggregations`` anyway.
+    return parent
+
+
 EDITS = {
     "another schema": (lambda v: v.update(schema="ltseq-crossver-diagnostics/0"), "have the schema"),
     "an unknown field": (lambda v: v.update(more=1), "more is not a field"),
@@ -533,6 +566,42 @@ EDITS = {
     "a shown plan that was edited": (
         lambda v: record_of(v, "old", "group_sum_10k").update(physical_plan="SortExec"),
         "text_fingerprint is not its plan's",
+    ),
+    "rows in that no input returned": (
+        lambda v: scan_parent(v).update(rows_in=1),
+        "rows_in of node .* in execution 0 does not follow",
+    ),
+    "rows in of an operator that counts none": (
+        lambda v: scan(v).update(rows_in=0),
+        "rows_in of node .* in execution 0 does not follow",
+    ),
+    "active partitions nobody counted": (
+        lambda v: scan(v).update(active_partitions=2),
+        "active_partitions of node .* in execution 0 does not follow",
+    ),
+    "active partitions left out": (
+        lambda v: scan(v).update(active_partitions=None),
+        "active_partitions of node .* in execution 0 does not follow",
+    ),
+    "a total that is not its partitions'": (
+        lambda v: scan(v)["metrics"]["output_rows"].update(combined=[1, None]),
+        "metrics.output_rows.combined of node .* in execution 0 does not follow",
+    ),
+    "a count that is no number": (
+        lambda v: scan(v)["metrics"]["output_rows"]["by_partition"].update({"0": [None, None]}),
+        r"output_rows.by_partition.0\[0\] is None",
+    ),
+    "a reason that does not apply": (
+        lambda v: record_of(v, "new", "group_sum_10k")["missing"].update(metrics="none were taken"),
+        "missing does not follow",
+    ),
+    "an overhead nobody measured": (
+        lambda v: record_of(v, "new", "group_sum_10k").update(captured_over_plain=1.0),
+        "captured_over_plain does not follow from its timings",
+    ),
+    "captured trials without their results": (
+        lambda v: record_of(v, "new", "group_sum_10k")["results"].update(captured=None),
+        "captured trials do not fit",
     ),
     "a record twice": (lambda v: v["records"].append(v["records"][0]), "is there twice"),
 }
@@ -567,6 +636,8 @@ def as_new(saved, change=lambda r: None):
         change(r)
         for e in r["executions"]:
             e["fingerprint"] = plans.plan_fingerprint(e["nodes"])
+            for index, node in enumerate(e["nodes"]):
+                node["rows_in"] = plans.rows_in(e["nodes"], index)
         r.update(json.loads(json.dumps(diagnostics._derived(r["executions"], r["routes"]))))
         r["trial_fingerprints"] = [r["fingerprint"]] * 2
     value["records"] = [*old, *kept]

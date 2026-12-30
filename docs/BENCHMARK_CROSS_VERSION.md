@@ -284,10 +284,12 @@ the run's pin, warm-ups and trials. Each record has one of these statuses:
 |---|---|
 | `captured` | The plans and direct readers that ran, with their metrics |
 | `planned` | Only the plan the build shows for the query. The build cannot say what it executed |
-| `unpaired` | The process used another adapter, contract or layout than the run's, failed, or gave a result with another verdict. It explains nothing, so nothing else of it is kept |
+| `unpaired` | The process used another adapter, contract or layout than the run's, failed, or gave a result with another verdict in either kind of trial. It explains nothing, so nothing else of it is kept |
 | `unavailable` | Nothing could be had, with the reason |
 
 **What observing costs.** Every trial runs twice, with and without the capture, in alternating order.
+The reference judges the results of both kinds, and one wrong result of either makes the record `unpaired`,
+so no overhead is computed from it. `results` holds the digests of each kind.
 `captured_over_plain` is the ratio of their median wall times, and
 `plain_over_run` compares the plain trials with the run's. The first is the
 overhead of the capture inside the timed region: describing each plan before it runs.
@@ -329,8 +331,10 @@ partition count or outcome of a direct reader changes it. Each captured trial ha
 says `unstable` and compares nothing. The plan's text is part of it, so a DataFusion
 release that prints an operator differently changes it too: the diff names both versions.
 
-Reading the file computes fingerprints and everything derived from the plans again, and
-refuses a file where they do not match.
+Reading the file computes again what follows from the rest of it, and refuses a file where that
+does not match: the fingerprints, each metric's total over its partitions, each operator's rows in and
+active partitions, `parallelism`, `aggregations`, `missing`, and the two ratios of the timings.
+What was observed, such as one partition's count, cannot be checked this way: like `run.json`, the file is not sealed.
 
 ### Aggregations
 

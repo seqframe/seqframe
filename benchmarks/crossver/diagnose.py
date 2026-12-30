@@ -42,9 +42,11 @@ def explained(table: Any) -> dict[str, Any] | None:
 
 
 def observe(package: Any, workload: Any, adapter: Any, request: dict[str, Any]) -> dict[str, Any]:
-    """Alternate trials with and without the capture, and keep every distinct result of those with it.
+    """Alternate trials with and without the capture, and keep every distinct result of both kinds.
 
-    A build without the hook runs only the plain trials, and their results are kept.
+    Their times are read against each other, so the results of each kind are
+    kept apart and judged on their own. A build without the hook runs only the
+    plain trials.
     """
     import pyarrow as pa
 
@@ -67,12 +69,15 @@ def observe(package: Any, workload: Any, adapter: Any, request: dict[str, Any]) 
             else:
                 result, times = worker.run_once(adapter, state, pa)
             timings[kind].append(times)
-            if kind == "captured" or capture is None:
-                worker.write_result(result, worker.export_path(request["export"], index), pa)
+            worker.write_result(result, worker.export_path(request["exports"][kind], index), pa)
             result = None
     plan = explained(adapter.plan(state)) if capture is None and adapter.terminal == STREAM else None
     with worker.scratch("the results of the trials"):
-        results = worker.distinct_results(request, workload.ordered, pa)
+        results = {
+            kind: worker.distinct_results({**request, "export": request["exports"][kind]}, workload.ordered, pa)
+            for kind, times in timings.items()
+            if times
+        }
     return {
         "status": "measured",
         "terminal": adapter.terminal,
