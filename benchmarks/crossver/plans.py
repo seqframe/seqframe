@@ -29,6 +29,8 @@ from .api import PACKAGES
 CONCURRENT_SITES = ("sort_input",)
 # Operators that pass every row on, and may not count them.
 ROW_PRESERVING = ("RepartitionExec", "CooperativeExec", "StableOrderExec", "SortPreservingMergeExec")
+# Operators whose only input ``aggregations`` reads, whatever a saved file says of them.
+ONE_INPUT = ("AggregateExec", "RepartitionExec")
 # How the values of one metric's partitions combine. A gauge is a level, so its sum means nothing.
 COMBINED = {"count": sum, "time_ns": sum, "pruning": sum, "ratio": sum, "gauge": max, "custom": None}
 # The kinds whose values are a pair: a part and its total, or what was pruned and what was kept.
@@ -134,6 +136,19 @@ def by_partition(node: dict[str, Any], name: str, part: int = 0) -> list[int] | 
 
 def children(nodes: list[dict[str, Any]], index: int) -> list[int]:
     return [i for i, node in enumerate(nodes) if node["parent"] == index]
+
+
+def misshapen(nodes: list[dict[str, Any]]) -> Iterator[str]:
+    """The operators that do not have the inputs they were captured with.
+
+    An operator says of each input whether it keeps its order, so it says how
+    many there are. The input a ``TailExec`` holds is none of them.
+    """
+    inputs = Counter(node["parent"] for node in nodes if not node["held"])
+    for index, node in enumerate(nodes):
+        stated = 1 if node["name"] in ONE_INPUT else len(node["maintains_order"])
+        if inputs[index] != stated:
+            yield f"node {index} ({node['name']}) has {inputs[index]} inputs, not {stated}"
 
 
 def rows_out(nodes: list[dict[str, Any]], index: int) -> int | None:

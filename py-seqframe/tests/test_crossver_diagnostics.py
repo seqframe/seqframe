@@ -187,6 +187,31 @@ def test_the_text_of_a_plan_has_the_operators_of_its_tree(path, build, tails):
     assert plans.text_operators(execution["physical_plan"]) == names
 
 
+SHAPES = {
+    "group": totals,
+    "tail_of_a_tail": tail_of_a_tail,
+    "limit": lambda t: t.sort("v").slice(3, 9),
+    "window": lambda t: t.sort("v").derive(before=lambda r: r.v.shift(1)),
+    "distinct": lambda t: t.distinct("k"),
+    "join": lambda t: t.join(t.filter(lambda r: r.v > 50), on=lambda a, b: a.k == b.k, how="inner"),
+    "semi_join": lambda t: t.semi_join(t.filter(lambda r: r.v > 50), on=lambda a, b: a.k == b.k),
+    "asof_join": lambda t: t.assume_sorted("k").asof_join(t.assume_sorted("k"), on=lambda a, b: a.k >= b.k),
+    "union": lambda t: t.union(t.filter(lambda r: r.v > 50)),
+}
+
+
+@pytest.mark.parametrize("shape", SHAPES)
+def test_every_operator_of_a_captured_plan_has_the_inputs_it_states(path, shape):
+    """What refuses a saved plan that was cut must not refuse one that was captured."""
+    seen = captured(path, SHAPES[shape])["executions"]
+    assert seen
+    for execution in seen:
+        nodes = plans.normalized(execution, [path])["nodes"]
+        assert list(plans.misshapen(nodes)) == []
+        if len(nodes) > 1:
+            assert list(plans.misshapen(nodes[:-1]))[:1] or nodes[-1]["held"]
+
+
 @pytest.mark.parametrize("literal", ["a <- b", "a\nb"])
 def test_operators_are_not_counted_in_a_text_a_literal_cuts(literal):
     t = seqframe.SeqFrame.from_arrow(pa.table({"s": ["a", literal]})).filter(lambda r: r.s == literal).tail(1)
@@ -772,7 +797,50 @@ def skew_without_a_partition(value):
     stage["rows_out_skew"] = plans._skew(plans.by_partition(node, "output_rows"))
 
 
+def without_an_input(value, name, *, sealed=False):
+    """Cut a plan below the last operator called ``name``, and with ``sealed`` make the plan's own statements fit."""
+    r = record_of(value, "new", "group_sum_10k")
+    execution = r["executions"][0]
+    nodes = execution["nodes"]
+    index = max(i for i, n in enumerate(nodes) if n["name"] == name)
+    assert plans.children(nodes, index) == [index + 1]
+    del nodes[index + 1 :]
+    if sealed:
+        nodes[index].update(maintains_order=[], required_distribution=[], required_ordering=[])
+        for i, node in enumerate(nodes):
+            node["rows_in"] = plans.rows_in(nodes, i)
+        execution["fingerprint"] = plans.plan_fingerprint(nodes)
+        r["fingerprint"] = plans.fingerprint(r["executions"], r["routes"])
+        r["trial_fingerprints"] = [r["fingerprint"]] * 2
+
+
+def with_a_second_input(value):
+    nodes = record_of(value, "new", "group_sum_10k")["executions"][0]["nodes"]
+    nodes.append(copy.deepcopy(nodes[-1]))
+
+
 EDITS = {
+    **{
+        f"{what} without its input{', sealed' * sealed}": (
+            lambda v, name=name, sealed=sealed: without_an_input(v, name, sealed=sealed),
+            rf"new, equivalent, group_sum_10k: execution 0 is not whole: node \d+ \({name}\) has 0 inputs",
+        )
+        for what, name in (("an aggregate", "AggregateExec"), ("an exchange", "RepartitionExec"))
+        for sealed in (False, True)
+    },
+    "an operator with an input too many": (with_a_second_input, r"execution 0 is not whole: node \d+ \(\w+\) has 2 inputs"),
+    "a record of another wheel": (
+        lambda v: record_of(v, "new", "group_sum_10k").update(wheel_sha256="0" * 64),
+        f"its wheel_sha256 is .*{'0' * 64}.* and a subject is one build",
+    ),
+    "a record of another commit": (
+        lambda v: record_of(v, "new", "group_sum_10k").update(commit="0" * 40),
+        f"its commit is .*{'0' * 40}.* and a subject is one build",
+    ),
+    "a record of a commit nobody recorded": (
+        lambda v: [r.update(commit="0" * 40) for r in v["records"] if r["subject"] == "new" and r["workload"] != "group_sum_10k"],
+        "its commit is .*None.* and a subject is one build",
+    ),
     "a trial without its fingerprint": (
         lambda v: record_of(v, "new", "group_sum_10k")["trial_fingerprints"].pop(0),
         "it has 1 of trial_fingerprints, not one for each of the 2 trials",
@@ -976,6 +1044,24 @@ def test_a_malformed_metric_stops_the_command_with_its_place(saved, tmp_path, ca
     assert "metrics.reduction_factor.by_partition.0[1] is None" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("sealed", [False, True])
+def test_a_plan_without_its_source_stops_the_command_with_its_place(saved, tmp_path, capsys, sealed):
+    value = copy.deepcopy(saved)
+    without_an_input(value, "RepartitionExec", sealed=sealed)
+    (tmp_path / "diagnostics.json").write_text(json.dumps(value))
+    assert cli.main(["plans", str(tmp_path / "diagnostics.json"), "--base", "old", "--candidate", "new"]) == 2
+    assert "new, equivalent, group_sum_10k: execution 0 is not whole: node" in capsys.readouterr().err
+
+
+def test_a_record_of_the_other_build_is_not_compared_under_this_ones_name(saved, tmp_path, capsys):
+    value = copy.deepcopy(saved)
+    mine, other = (record_of(value, label, "group_sum_10k") for label in ("new", "old"))
+    mine.update({name: other[name] for name in ("wheel_sha256", "commit")})
+    (tmp_path / "diagnostics.json").write_text(json.dumps(value))
+    assert cli.main(["plans", str(tmp_path / "diagnostics.json"), "--base", "old", "--candidate", "new"]) == 2
+    assert "its wheel_sha256 is" in capsys.readouterr().err
+
+
 def test_a_run_is_no_diagnostics_and_the_other_way_round(saved, tmp_path):
     with pytest.raises(record.IncompatibleRun, match="have the schema"):
         reread({"schema": record.RUN_SCHEMA})
@@ -1031,7 +1117,11 @@ def test_an_added_sort_is_a_changed_plan_that_names_the_operator(saved):
     def change(r):
         for e in r["executions"]:
             if e["site"] == "arrow_stream" and r["workload"] == "group_sum_10k":
-                e["nodes"].append({**e["nodes"][-1], "name": "SortExec", "parent": len(e["nodes"]) - 1})
+                source = e["nodes"][-1]
+                e["nodes"][-1:] = [
+                    {**source, "name": "SortExec", "maintains_order": [False]},
+                    {**source, "parent": len(e["nodes"]) - 1},
+                ]
                 e["physical_plan"] += "\n          SortExec: expr=[v@0 ASC]"
 
     row = rows_of(as_new(saved, change))["equivalent", "group_sum_10k"]

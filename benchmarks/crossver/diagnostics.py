@@ -289,6 +289,9 @@ def _record_problems(r: dict[str, Any], trials: int) -> Iterator[str]:
             if parents[0] is not None or any(p is None or p >= n for n, p in enumerate(parents) if n):
                 yield f"execution {i} is not a tree"
                 return
+            if problems := list(plans.misshapen(e["nodes"])):  # What follows from a plan needs its inputs.
+                yield from (f"execution {i} is not whole: {why}" for why in problems)
+                return
             if e["fingerprint"] != plans.plan_fingerprint(e["nodes"]):
                 yield f"the fingerprint of execution {i} is not its plan's"
             yield from (f"{what} in execution {i} does not follow from its metrics" for what in plans.underived(e["nodes"]))
@@ -310,6 +313,19 @@ def _record_problems(r: dict[str, Any], trials: int) -> Iterator[str]:
         yield "its missing is not that of a plan that was only shown"
 
 
+def _identity_problems(records: list[dict[str, Any]]) -> Iterator[str]:
+    """The records that are of another build than the first one under their subject's label."""
+    first: dict[str, dict[str, Any]] = {}
+    for r in records:
+        known = first.setdefault(r["subject"], r)
+        for name in ("wheel_sha256", "commit"):
+            if r[name] != known[name]:
+                yield (
+                    f"{r['subject']}, {r['lane']}, {r['workload']}: its {name} is {r[name]}, "
+                    f"but {known[name]} in {known['lane']}, {known['workload']}, and a subject is one build"
+                )
+
+
 class Diagnostics:
     """Diagnostics that were checked. There is no other way to make them."""
 
@@ -321,6 +337,7 @@ class Diagnostics:
         if isinstance(value, dict) and value.get("schema") != SCHEMA:
             raise IncompatibleRun(f"the diagnostics have the schema {value.get('schema')!r}, not {SCHEMA!r}")
         problems = list(DIAGNOSTICS(value, ""))
+        problems += [] if problems else _identity_problems(value["records"])
         self._records: dict[tuple[str, str, str], dict[str, Any]] = {}
         for r in value["records"] if not problems else ():
             key = r["subject"], r["lane"], r["workload"]

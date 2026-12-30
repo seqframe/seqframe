@@ -340,6 +340,8 @@ active partitions, `parallelism`, `aggregations`, `missing`, and the two ratios 
 It also refuses a file that does not have one time of each kind and one fingerprint for each of its `trials`, since
 a trial left out could be the one that ran another plan, and a metric whose numbers are not those of its kind: a
 `ratio` or a `pruning` count has two, every other kind has one and `null`.
+A plan in which an operator lacks an input or has one too many is refused too, and so is a file in which the
+records of one subject differ in wheel digest or commit, since a comparison names one build for all of them.
 What was observed, such as one partition's count, cannot be checked this way: like `run.json`, the file is not sealed.
 
 ### Aggregations
