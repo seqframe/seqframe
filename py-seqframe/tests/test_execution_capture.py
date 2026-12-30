@@ -56,7 +56,9 @@ def test_a_stream_is_captured_as_the_plan_explain_shows_with_its_counts(path):
     seen = seen_by(lambda: pa.table(t))
     (execution,) = seen["executions"]
     assert (execution["site"], execution["target_partitions"], execution["batch_size"]) == ("arrow_stream", 3, 64)
-    assert execution["options"]["datafusion.execution.target_partitions"] == "3"
+    # Only options that differ from DataFusion's defaults are listed. Its default
+    # for the partitions is the CPU count, which can be 3; no host's batch size is 64.
+    assert execution["options"]["datafusion.execution.batch_size"] == "64"
     assert execution["physical_plan"] == t._explain_pipeline()["physical_plan"]
     stages = named(execution, "AggregateExec")
     assert [s["details"]["mode"] for s in stages] == ["FinalPartitioned", "Partial"]
