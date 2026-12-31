@@ -84,6 +84,7 @@ Start here:
 - `docs/BENCHMARK.md`: how to run the core and ClickBench benchmarks (see also `benchmarks/README.md`)
 - `benchmarks/comparison/`: SeqFrame against DuckDB, pandas and Polars: the harness, its method and the committed report
 - `docs/BENCHMARK_CROSS_VERSION.md`: comparing SeqFrame builds (tags, commits, wheels) reproducibly
+- `docs/BENCHMARK_ORDERING.md`: where row order is lost, which sorts are redundant or essential, and what they cost (#669)
 - `docs/BENCHMARK_AUTORESEARCH.md`: baseline/candidate benchmark comparison, keep/discard evaluation and profiling
 - `docs/ORDERED_BOUNDARY_SUITE.md`: the independent test suite of the ordered boundary kernel (#597): what a kernel must answer, how to run the suite and connect a kernel to it, and what it was checked against
 - `docs/CI_BASELINE.md`: how CI's run times, caches and test durations are collected (`tools/ci_baseline.py`), the workflow inventory and critical path, and the proposed CI targets
@@ -109,6 +110,7 @@ Start here:
 - `docs/BENCHMARK.md`：核心基准与 ClickBench 对比的运行说明（另见 `benchmarks/README.md`）
 - `benchmarks/comparison/`：SeqFrame 与 DuckDB、pandas、Polars 的对比：测量工具、方法与已提交的报告（仅有英文版）
 - `docs/BENCHMARK_CROSS_VERSION.md`：可复现地对比 SeqFrame 的不同构建（标签、提交、wheel）（仅有英文版）
+- `docs/BENCHMARK_ORDERING.md`：行序在何处丢失、哪些排序多余或必要，以及它们的代价（#669）（仅有英文版）
 - `docs/BENCHMARK_AUTORESEARCH.md`：baseline/candidate 基准对比、keep/discard 评估与性能剖析
 - `docs/ORDERED_BOUNDARY_SUITE.md`：有序边界内核的独立测试套件（#597）：内核必须给出的结果、如何运行该套件并接入内核，以及套件本身的验证依据（仅有英文版）
 - `docs/CI_BASELINE.md`：CI 运行时间、缓存与测试耗时的采集方法（`tools/ci_baseline.py`）、工作流清单与关键路径，以及拟定的 CI 目标（仅有英文版）

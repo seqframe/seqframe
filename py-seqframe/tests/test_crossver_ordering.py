@@ -2,8 +2,8 @@
 
 A run over the real data takes hours, so what CI holds is that every query of
 the suite still gives its independent answer, on rows made up here, that the
-suite's claims about its inputs are checked and not believed, and that the
-committed plan matrices are what the committed runs give.
+suite's claims about its inputs are checked and that the matrix accounts for
+the sorts in locally captured plans.
 """
 
 import dataclasses
@@ -21,8 +21,9 @@ BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
 if str(BENCHMARKS) not in sys.path:
     sys.path.insert(0, str(BENCHMARKS))
 
-from crossver import baselines, content, diagnostics, order_matrix, reference, runner, worker
+from crossver import baselines, content, order_matrix, plans, reference, runner, worker
 from crossver.suites import ordering
+from seqframe._testing import capture_execution, pinned_engine
 
 SUITE = ordering.SUITE
 ROWS = 4000
@@ -160,45 +161,53 @@ def test_the_order_check_reads_all_keys_and_directions():
         ordering.in_order(pa.table({"a": [1, None]}), ("a",))
 
 
-# --- The committed evidence ---------------------------------------------------
+# --- Plan matrix --------------------------------------------------------------
 
-COMMITTED = sorted((BENCHMARKS / "crossver" / "results").glob("ordering-*"))
-
-
-@pytest.mark.parametrize("directory", COMMITTED, ids=lambda d: d.name)
-def test_the_committed_matrix_is_what_its_run_gives(directory, capsys):
-    run = baselines.read_run(directory / "run.json")
-    found = diagnostics.read(directory / "diagnostics.json")
-    matrix = order_matrix.render(run, found, next(iter(run["subjects"])))
-    assert (directory / "matrix.md").read_text() == matrix
-    assert "MISSING" not in matrix
-    # Only the order of tied rows may be wrong: a known limitation (#585), which the page on the runs reports.
-    refused = {o["workload"] for o in run["observations"] if o["status"] != "valid"}
-    assert refused <= ordering.TIE_SENSITIVE
-    assert {o["status"] for o in run["observations"] if o["workload"] in refused} <= {"wrong_result"}
-    assert order_matrix.main([str(directory)]) == 0
-    assert capsys.readouterr().out == matrix
+def test_every_workload_has_an_order_claim():
+    assert {w.name for w in SUITE.workloads} == set(ordering.ORDER)
 
 
-def test_the_committed_runs_cover_the_suite():
-    measured = {name for d in COMMITTED for name in baselines.read_run(d / "run.json")["plan"]["workloads"]}
-    assert measured == {w.name for w in SUITE.workloads} == set(ordering.ORDER)
-
-
-@pytest.mark.parametrize("directory", COMMITTED, ids=lambda d: d.name)
-def test_the_matrix_counts_every_sort_of_the_plans(directory):
+@pytest.mark.parametrize("top_k", [False, True])
+def test_the_matrix_counts_every_sort_of_the_plans(inputs, top_k, monkeypatch, tmp_path, capsys):
     """A top-k prints another name than a full sort; missing one once made an essential sort look absent."""
-    for record in diagnostics.read(directory / "diagnostics.json")["records"]:
-        if record["status"] != "captured":
-            continue
-        plans = [line for e in record["executions"] for line in e["physical_plan"].splitlines()]
-        assert len(order_matrix.sorts(record)) == sum("SortExec:" in line for line in plans)
+    path = inputs["taxi-2023-ordered"]
+    with pinned_engine(target_partitions=2, batch_size=256), capture_execution() as seen:
+        query = seqframe.SeqFrame.read_parquet(path).sort("total_amount")
+        (query.head(5) if top_k else query).to_arrow()
+    executions = [plans.normalized(e, [path]) for e in seen["executions"]]
+    case = {"subject": "main", "lane": "equivalent", "workload": "opposite_order"}
+    captured = dict(case, executions=executions, aggregations=[], status="captured")
+    sorts = order_matrix.sorts(captured)
+    assert len(sorts) == sum(e["physical_plan"].count("SortExec:") for e in executions) > 0
+    assert any(s["fetch"] == 5 for s in sorts) == top_k
+    assert order_matrix.verdict("opposite_order", []).startswith("MISSING")
+
+    # Supply fixed timing data independently of the live plan to check the CLI's units and verdict.
+    class Run(dict):
+        sha256 = "a" * 64
+
+    run = Run(
+        suite={"id": "ordering"},
+        subjects={"main": {"commit": "test", "wheel_sha256": "b" * 64}},
+        plan={"cpus": None, "pin": {"target_partitions": 2, "batch_size": 256}},
+        observations=[],
+    )
+    metrics = {"wall_s": 0.012, "cpu_s": 0.024, "first_output_s": 0.001, "peak_rss_bytes": 2**20}
+    monkeypatch.setattr(baselines, "read_run", lambda path: run)
+    monkeypatch.setattr(order_matrix.diagnostics, "read", lambda path: {"run_sha256": run.sha256, "records": [captured]})
+    monkeypatch.setattr(order_matrix.compare, "flatten", lambda run: {"records": [dict(case, metrics=metrics)]})
+    assert order_matrix.main([str(tmp_path)]) == 0
+    matrix = capsys.readouterr().out
+    assert "| `opposite_order` | essential |" in matrix
+    assert "| essential |" in matrix.split("keys ×", 1)[1]
+    assert "| 12.0 | 24.0 | 2.00 | 1.0 | 1 |" in matrix
+    assert "| SortExec" in matrix
 
 
 def test_a_matrix_needs_diagnostics_of_its_own_run(capsys):
     results = BENCHMARKS / "crossver" / "results"
     assert order_matrix.main([str(results / "executed")]) == 2
     assert "does not say what order its inputs have" in capsys.readouterr().err
-    run = baselines.read_run(COMMITTED[0] / "run.json")
+    run = baselines.read_run(results / "executed" / "run.json")
     with pytest.raises(runner.InvalidInput, match="another run"):
-        order_matrix.render(run, diagnostics.read(COMMITTED[1] / "diagnostics.json"), "main")
+        order_matrix.render(run, {"run_sha256": "0" * 64}, "main")
