@@ -1,0 +1,73 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "7a342fe361771adfa6a36b25ef1dff7ffc47a224ebcf81a61ca6c6c7678d3b22",
+  "run_sha256": "801b19ff0b28c5c1567f05a79850bc9076774b82bb21f3fd21190102848a09be"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "7a342fe361771adfa6a36b25ef1dff7ffc47a224ebcf81a61ca6c6c7678d3b22",
+  "run_sha256": "801b19ff0b28c5c1567f05a79850bc9076774b82bb21f3fd21190102848a09be"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "ties_declared_parquet",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "ties_filter_parquet",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "ties_declared_memory",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "ties_filter_memory",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "ties_declared_stream",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "ties_filter_stream",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: the run has no timing to explain: it is wrong_result",
+    "base: column total_amount, row 727483: 56.65, expected -56.65",
+    "candidate: the run has no timing to explain: it is wrong_result",
+    "candidate: column total_amount, row 727483: 56.65, expected -56.65"
+   ],
+   "changes": null
+  }
+ ]
+}

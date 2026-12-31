@@ -1,0 +1,100 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "539e90274d0cb4c90c93a88fa77413363630886f59d57bfaad714804bd674841",
+  "run_sha256": "bdd4cc090a9cf331664bb700eeccf85e905e2320478cec6001ac1b5055e818b2"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "539e90274d0cb4c90c93a88fa77413363630886f59d57bfaad714804bd674841",
+  "run_sha256": "bdd4cc090a9cf331664bb700eeccf85e905e2320478cec6001ac1b5055e818b2"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "fragments_5k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_10k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_20k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_40k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_100k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "chunks_10k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_stable_20k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_window_20k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_stable_40k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "fragments_window_40k",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  }
+ ]
+}

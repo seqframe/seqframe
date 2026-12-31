@@ -1,0 +1,92 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "804f3a2dea4b205ef825d461187391c1681595b1c4d231d0c83f342b1f2a405d",
+  "run_sha256": "e9d07215b10d06cb5ffaa0ceb51eaa76da8e0d8a1e42331ee5ff236844202325"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "804f3a2dea4b205ef825d461187391c1681595b1c4d231d0c83f342b1f2a405d",
+  "run_sha256": "e9d07215b10d06cb5ffaa0ceb51eaa76da8e0d8a1e42331ee5ff236844202325"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "trace_runs_parquet",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_totals_parquet",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_zone_size_parquet",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_runs_memory",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_totals_memory",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_zone_size_memory",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_runs_stream",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_totals_stream",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "trace_zone_size_stream",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  }
+ ]
+}

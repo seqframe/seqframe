@@ -122,7 +122,8 @@ and baselines must be measured again.
 `foundation` has six workloads at 1,000,000 and 10,000 rows. They cover the
 execution shapes the harness must handle, not SeqFrame's operators, which BENCH-02
 to BENCH-05 add. `public` has three workloads on public data, at 100,000 and
-3,066,766 rows.
+3,066,766 rows. `ordering` (BENCH-08) measures where row order is lost and what the
+sorts cost: [BENCHMARK_ORDERING.md](BENCHMARK_ORDERING.md).
 
 ## Data from the dataset catalog
 

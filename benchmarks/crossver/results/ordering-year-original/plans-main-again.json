@@ -1,0 +1,28 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "0d3d6eb9443c4216f0d608511a3c63363f656a9870f9cb9672df960b8352d8cb",
+  "run_sha256": "0281075d7fc659ac059de517fe3136fac067875122e72d321a3ca11b25e61fff"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "0d3d6eb9443c4216f0d608511a3c63363f656a9870f9cb9672df960b8352d8cb",
+  "run_sha256": "0281075d7fc659ac059de517fe3136fac067875122e72d321a3ca11b25e61fff"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "arm_original_2025",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  }
+ ]
+}

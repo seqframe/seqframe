@@ -178,6 +178,15 @@ python benchmarks/crossver/cli.py run --suite public --subject main=commit:857a7
 python benchmarks/crossver/cli.py diagnose OUT/run.json --out OUT
 ```
 
+## `ordering-*`: where row order is lost
+
+32 runs of the `ordering` suite on `main` at `e9dec23`, twice in each run (#669), measured on 2026-12-30 and 31. Each has a
+`matrix.md` beside its diagnostics: per query what is true of the input's order, the sorts that ran, where the plan lost the order,
+and the costs. `test_crossver_ordering.py` checks that each is what its run gives.
+[BENCHMARK_ORDERING.md](../../../docs/BENCHMARK_ORDERING.md) lists the runs, what follows from them, how to replay them and their limits.
+
+`ordering-ties-256-8` has wrong results on purpose: its query keeps tied rows in order only where SeqFrame does (#585).
+
 ## `broken-inputs`: wheels, good and broken
 
 `v0.1.0` against three wheel files, at 10,000 rows. The broken ones are made

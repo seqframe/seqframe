@@ -1,0 +1,44 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "525b538c290a813cc21dd3189231d5a425dd061230c9994f06ed80f668416d5c",
+  "run_sha256": "125fa9b290f352813b98ba27a1434b67c6034c1a57d980b7708796fa6aa81c4d"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "525b538c290a813cc21dd3189231d5a425dd061230c9994f06ed80f668416d5c",
+  "run_sha256": "125fa9b290f352813b98ba27a1434b67c6034c1a57d980b7708796fa6aa81c4d"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "batches_lag",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "batches_runs",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "batches_totals",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  }
+ ]
+}
