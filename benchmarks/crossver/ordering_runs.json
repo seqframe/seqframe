@@ -1,0 +1,169 @@
+{
+  "cpus": "0,2,5,7",
+  "lane": "equivalent",
+  "timeout_s": 3600,
+  "build": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "evidence": {"commit": "d26cf4644b07252de72a6518d8c503bf992bd90f", "directory": "benchmarks/crossver/results/ordering-RUN", "suite_version": 1, "suite_sha256": "65fee4d3bcc9a157d4d6674699ac3c3441551124287df47ea2efedd72c3af68f"},
+  "runs": {
+    "window": {
+      "issues": [646, 555], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["trace_lag_parquet", "trace_filter_lag_parquet", "trace_derive_lag_parquet", "trace_lag_memory", "trace_filter_lag_memory", "trace_derive_lag_memory", "trace_lag_stream", "trace_filter_lag_stream", "trace_derive_lag_stream"],
+      "evidence": {"run.json": "ca0b18a18e07fa44f975859d51edc65e934d550831fb75691126ac703bb4750c", "diagnostics.json": "186fb887cce40b60e53e7ca134acd3a3f8624ad68159975ee71c4005e296302d"}
+    },
+    "window-views": {
+      "issues": [555], "target_partitions": 4, "batch_size": 8192, "blocks": 6, "warmups": 1, "trials": 1,
+      "workloads": ["trace_select_lag_parquet", "trace_alias_lag_parquet", "trace_resort_lag_parquet", "trace_terminal_parquet", "trace_select_lag_memory", "trace_alias_lag_memory", "trace_resort_lag_memory", "trace_terminal_memory", "trace_select_lag_stream", "trace_alias_lag_stream", "trace_resort_lag_stream", "trace_terminal_stream"],
+      "evidence": {"run.json": "a4cff24b3bf022ebbd9703f6126615e923d68036474bce8b35f1a589abaa2b2e", "diagnostics.json": "af268a24ccb0729554946aa283e2cc1bde31e63301f34f37f00d234fbce64106"}
+    },
+    "consumers": {
+      "issues": [646, 576, 648], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["trace_runs_parquet", "trace_totals_parquet", "trace_zone_size_parquet", "trace_runs_memory", "trace_totals_memory", "trace_zone_size_memory", "trace_runs_stream", "trace_totals_stream", "trace_zone_size_stream"],
+      "evidence": {"run.json": "e9d07215b10d06cb5ffaa0ceb51eaa76da8e0d8a1e42331ee5ff236844202325", "diagnostics.json": "804f3a2dea4b205ef825d461187391c1681595b1c4d231d0c83f342b1f2a405d"}
+    },
+    "arms": {
+      "issues": [555, 558], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["arm_original_2023", "arm_withheld_2023", "arm_prefix_2023", "arm_prefix_runs_2023", "arm_manifest_2023", "ties_original", "ties_withheld", "opposite_order"],
+      "evidence": {"run.json": "6dbebc199a9c9e8ff0978350ad7f069341a0ef9526bbd3d00999becb171a684c", "diagnostics.json": "54dac64ff3fdc8a63d8043f780af7af62587534709cf583921b4bece92432a08"}
+    },
+    "ties": {
+      "issues": [646], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["ties_declared_parquet", "ties_filter_parquet", "ties_declared_memory", "ties_filter_memory", "ties_declared_stream", "ties_filter_stream"],
+      "evidence": {"run.json": "9393b52f68bdca6c56c63661fd196df83928814f23882470f7b96ea02e9da319", "diagnostics.json": "13b7b7862d769e4dc0ba31b898d033e5c689a11e94f6f670b5ab1b6df7a2c35e"}
+    },
+    "ties-256-8": {
+      "issues": [646], "target_partitions": 8, "batch_size": 256, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["ties_declared_parquet", "ties_filter_parquet", "ties_declared_memory", "ties_filter_memory", "ties_declared_stream", "ties_filter_stream"],
+      "evidence": {"run.json": "801b19ff0b28c5c1567f05a79850bc9076774b82bb21f3fd21190102848a09be", "diagnostics.json": "7a342fe361771adfa6a36b25ef1dff7ffc47a224ebcf81a61ca6c6c7678d3b22"}
+    },
+    "year-ordered": {
+      "issues": [646, 555, 648], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["year_boundaries_parquet", "year_runs_parquet", "year_totals_parquet", "year_boundaries_memory", "year_runs_memory", "year_totals_memory", "year_boundaries_stream", "year_runs_stream", "year_totals_stream", "arm_withheld_2025", "arm_prefix_2025", "arm_prefix_runs_2025"],
+      "evidence": {"run.json": "23a67dbdfbd48a136a8090f4674b65e0b268d44f13514a6dc82a7539c1d48c6c", "diagnostics.json": "848094e801bdf95214c3430429b174c8c28e20d9a14947b21c74aa1f9a9d5f51"}
+    },
+    "year-original": {
+      "issues": [555], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["arm_original_2025"],
+      "evidence": {"run.json": "0281075d7fc659ac059de517fe3136fac067875122e72d321a3ca11b25e61fff", "diagnostics.json": "0d3d6eb9443c4216f0d608511a3c63363f656a9870f9cb9672df960b8352d8cb"}
+    },
+    "partitions-1": {
+      "issues": [555, 648], "target_partitions": 1, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["trace_lag_parquet", "trace_runs_parquet", "trace_totals_parquet", "trace_lag_memory", "trace_runs_memory", "trace_totals_memory", "trace_lag_stream", "trace_runs_stream", "trace_totals_stream"],
+      "evidence": {"run.json": "87b591b82112ef92365779dba5180fe84d1f524596c6d192cb2808da8b34c2d5", "diagnostics.json": "7ca93824a0df2fe3024ee7f5196a72249e2b9a59f62820ff174f86ba7db88a44"}
+    },
+    "partitions-2": {
+      "issues": [555], "target_partitions": 2, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["trace_lag_parquet", "trace_runs_parquet", "trace_totals_parquet", "trace_lag_memory", "trace_runs_memory", "trace_totals_memory", "trace_lag_stream", "trace_runs_stream", "trace_totals_stream"],
+      "evidence": {"run.json": "09d06d627bd4a01d99aed44b39180be928f7dda13052e3713cdba1d7aeffb171", "diagnostics.json": "d55a6b6e196e953e895636907a3028820bcb03b070facef7c49886a5c6671a13"}
+    },
+    "partitions-8": {
+      "issues": [555], "target_partitions": 8, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["trace_lag_parquet", "trace_runs_parquet", "trace_totals_parquet", "trace_lag_memory", "trace_runs_memory", "trace_totals_memory", "trace_lag_stream", "trace_runs_stream", "trace_totals_stream"],
+      "evidence": {"run.json": "06935598008aa35238d3165000063bdb85995277cf17b8097a4fef33675e2ebb", "diagnostics.json": "90286d7f0ab134303c86a78b96ac8931624ee4bca8dbc452ffda599b8e2318d9"}
+    },
+    "batches-375-of-1": {
+      "issues": [646], "target_partitions": 1, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["batches_lag", "batches_runs", "batches_totals"],
+      "evidence": {"run.json": "98a51f08b6e7b37eb6f7844ac56c8322e7962b510d57c15ad2d4e96c72615694", "diagnostics.json": "c84146f57d8706bcb0f1fc82bdabb2e4d5a709f3c262dd1c991b52f89501cef4"}
+    },
+    "batches-375-of-2": {
+      "issues": [646], "target_partitions": 2, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["batches_lag", "batches_runs", "batches_totals"],
+      "evidence": {"run.json": "c4a2e717989b9a7f2ce0358a06b70c41f96756fda149201e39845ff692a90771", "diagnostics.json": "a45a964f169cf972a648678784dbc999d1c5edcf82e3d2c7718878ec494fb906"}
+    },
+    "batches-375-of-4": {
+      "issues": [646], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["batches_lag", "batches_runs", "batches_totals"],
+      "evidence": {"run.json": "71802b512e5ab6f98d2913ce568c63d2abc43c3278b4080dcdf65f1e367c5385", "diagnostics.json": "000e0373182c488bccc8684faf603f1b1fc23d38534d315f874486291a077063"}
+    },
+    "batches-375-of-8": {
+      "issues": [646], "target_partitions": 8, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["batches_lag", "batches_runs", "batches_totals"],
+      "evidence": {"run.json": "9b5fb2326f7e477a54ebc0d4dddc4edc7e3e63abc07aaa88284fa1d5466cbf9b", "diagnostics.json": "b2fba097a7af4a7cd42cf1b3ac8a9db48b3420936a8812690cb98a3d0daa6e2a"}
+    },
+    "batches-4-of-4": {
+      "issues": [646], "target_partitions": 4, "batch_size": 800000, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["batches_lag", "batches_runs", "batches_totals"],
+      "evidence": {"run.json": "465e8126e285e7d4cb6f5644094dbed4a82d1d4f54504b9c65a771879d1ec66c", "diagnostics.json": "d26d5db51c1d451e5a47a8d6d18299aefa4b3bd21401c6f4109f740937012b21"}
+    },
+    "batches-3-of-4": {
+      "issues": [646], "target_partitions": 4, "batch_size": 1048576, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["batches_lag", "batches_runs", "batches_totals"],
+      "evidence": {"run.json": "125fa9b290f352813b98ba27a1434b67c6034c1a57d980b7708796fa6aa81c4d", "diagnostics.json": "525b538c290a813cc21dd3189231d5a425dd061230c9994f06ed80f668416d5c"}
+    },
+    "events": {
+      "issues": [646], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["events_lag_parquet", "events_runs_parquet", "events_match_rows_parquet", "events_match_count_parquet", "events_lag_memory", "events_runs_memory", "events_match_rows_memory", "events_match_count_memory", "events_lag_stream", "events_runs_stream", "events_match_rows_stream", "events_match_count_stream"],
+      "evidence": {"run.json": "176dbda39735c8bfca7cd1cc5abe038565fe35ea3a2540c352589064ba7c2199", "diagnostics.json": "93d8fd5828fa6dd9c947549c0ce5ec9ac92beb223d47b7bbf84c21bcbe89550c"}
+    },
+    "events-128": {
+      "issues": [646, 531], "target_partitions": 4, "batch_size": 128, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["events_lag_parquet", "events_runs_parquet", "events_match_count_parquet", "events_lag_memory", "events_runs_memory", "events_match_count_memory", "events_lag_stream", "events_runs_stream", "events_match_count_stream"],
+      "evidence": {"run.json": "8fe115cfc6f1341bcf46180c3ab5d2a56e442e773c864cacecf0b84e19d1fb6a", "diagnostics.json": "2cbe45da6b7f49ec861f16f583c220a714d58cdf8604eec92dc18b73e2622c7e"}
+    },
+    "views": {
+      "issues": [641], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["titles_alone", "titles_top", "titles_collect_top", "domains_alone", "domains_top", "domains_collect_top", "titles_tied_top"],
+      "evidence": {"run.json": "e4001bce7fdc8f859841cc8cf85dea8c2d7217ec23d3c9cfbf4902e3c40c9bb5", "diagnostics.json": "032e54ae1f8ab6693f9b16b777b33420cec7641615f82663a2dbac516b447aff"}
+    },
+    "views-8": {
+      "issues": [641], "target_partitions": 8, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["titles_alone", "titles_top", "titles_collect_top", "domains_alone", "domains_top", "domains_collect_top", "titles_tied_top"],
+      "evidence": {"run.json": "37925caadfdc6d72426e96995aa8bdbc0ca41e10df189a40abd0f53b73957bd3", "diagnostics.json": "063e7d576aaad0ad3ea395fbea3596919041be8a9ff133554e6327fc9d61852a"}
+    },
+    "first-last": {
+      "issues": [641], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["first_last_alone", "first_last_top", "first_last_collect_top"],
+      "evidence": {"run.json": "4e15d583c7e069150ba05a009dee19b21a9ce71257add87de957059f98e7aed0", "diagnostics.json": "f06ed3545fef716b26c989a98811564f10396cb451eb25bc3338db26e7e8377b"}
+    },
+    "fragments-8192-1": {
+      "issues": [531], "target_partitions": 1, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "fragments_100k", "chunks_10k", "chunks_100k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "7c6ece373cc3b83f9c027078876d52a5f2bd70afd9b61da63df6bb821e363e43", "diagnostics.json": "58102be9c5a3839ce59a663a1299566a060f67ce50d34ead786f67a0633fa037"}
+    },
+    "fragments-8192-4": {
+      "issues": [531], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "fragments_100k", "chunks_10k", "chunks_100k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "c952028a0da7013ed4cb646e0a3aee91ca53b4fa7d44e772839a533039e64afc", "diagnostics.json": "5c6890114bcaaff4f4e0a4c14dbcddca307d21cae634c1bd0b0a21a3f213391e"}
+    },
+    "fragments-7-1": {
+      "issues": [531], "target_partitions": 1, "batch_size": 7, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "fragments_100k", "chunks_10k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "c399e5b5bf17e4fc5e0eda7ae3b57e693b9bb0598ddb655f9b0144fdd4eccc7a", "diagnostics.json": "a53bb9509f5337aa752087a06fdfe4fcceca2941f98a7dc89ca4a8f3047a8dd7"}
+    },
+    "fragments-7-4": {
+      "issues": [531], "target_partitions": 4, "batch_size": 7, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "fragments_100k", "chunks_10k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "bdd4cc090a9cf331664bb700eeccf85e905e2320478cec6001ac1b5055e818b2", "diagnostics.json": "539e90274d0cb4c90c93a88fa77413363630886f59d57bfaad714804bd674841"}
+    },
+    "fragments-1-1": {
+      "issues": [531], "target_partitions": 1, "batch_size": 1, "blocks": 2, "warmups": 1, "trials": 1,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "chunks_10k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "bcefa12b87df80aca72d855f8789e710a6ce0c905ad367ca0dba47518fd14363", "diagnostics.json": "bb1bbdf32a952c657005942426b4844daf5da7501732442cf7777fc510bb20e6"}
+    },
+    "fragments-1-2": {
+      "issues": [531], "target_partitions": 2, "batch_size": 1, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "chunks_10k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "3e354a81dc22ffd7ba34fe7292eed9ba45ab89a3db9ce9e0bf46a97688d36a41", "diagnostics.json": "c672ead4a433e7f2676b31698c8d28de19e46c2fef9837ba99d47db0578006d2"}
+    },
+    "fragments-1-8": {
+      "issues": [531], "target_partitions": 8, "batch_size": 1, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["fragments_5k", "fragments_10k", "fragments_20k", "fragments_40k", "chunks_10k", "fragments_stable_20k", "fragments_window_20k", "fragments_stable_40k", "fragments_window_40k"],
+      "evidence": {"run.json": "bf03bdf852660d23e77c12172afd6ef10f733ee1eb4775a84ec71fe8dddb9781", "diagnostics.json": "510992fdc64c2ba7712744277abecd6cb07c8b763b8a58f1073c02f850db3b42"}
+    },
+    "fragments-1-8-100k": {
+      "issues": [531], "target_partitions": 8, "batch_size": 1, "blocks": 2, "warmups": 1, "trials": 1,
+      "workloads": ["fragments_100k"],
+      "evidence": {"run.json": "1da3758392e12f8d6daed08a5c91e9f10bd0959fc4e01373af3bff5f7b9937d2", "diagnostics.json": "fb3cab6c1828ae3c4d205509a54c5cd33240b5fc2a48944d69f0918510b6ab9c"}
+    },
+    "images": {
+      "issues": [558], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["image_sort_id_plus_one", "image_sort_alias", "image_sort_minute_utc", "image_sort_minute_local", "image_sort_overflow", "image_sort_next_month", "image_window_cast", "image_window_id_plus_one", "image_window_overflow", "image_window_next_month", "late_inversion"],
+      "evidence": {"run.json": "ae2837247fbd6edb1870305e48e5fe9a4767bb45ee74f2ac0ca2c6541af320a4", "diagnostics.json": "710737d82c01162b41c6239c2322ceba6a3a8636c7e59f0ea2f9cbdfebb4750f"}
+    },
+    "files": {
+      "issues": [555], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,
+      "workloads": ["files_disjoint_lag", "files_disjoint_sort", "files_overlapping_sort"],
+      "evidence": {"run.json": "f02c629e03da000e1ebc7ad5c3722c29a50e117565ac55aa91d07ed80b62ab61", "diagnostics.json": "7af63fe9615a569fa8cc11b18d554d4ad47ad434982f28e2b93a27cc675e10cb"}
+    }
+  }
+}

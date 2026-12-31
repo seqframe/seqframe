@@ -6,14 +6,15 @@ pre-change baseline of #646, #641, #555, #531, #558 and #576. It proposes no cha
 
 Build: `main` at `e9dec2352f6f22a981335aa6863a8d0e08847fb4`, DataFusion 56.0.0, release wheel with fat LTO.
 Measured on 2026-12-30 and 31 in a container on a shared Intel Core i7-8700K, on four physical cores (`--cpus 0,2,5,7`).
-Suite [`ordering`](../benchmarks/crossver/suites/ordering.py), version 1. The harness is the one of
+Suite `ordering`, version 1 (digest `65fee4d3bcc9`). The [current version](../benchmarks/crossver/suites/ordering.py) is 2:
+[what changed](#what-version-2-changes) touches no number on this page. The harness is the one of
 [BENCHMARK_CROSS_VERSION.md](BENCHMARK_CROSS_VERSION.md).
 
 ## Answers
 
 | Issue | What the baseline shows |
 |---|---|
-| #646 | The redundant sort is real at every size measured. A `MemTable` with at least as many batches as target partitions loses its order **in the source**, when it is split. Reading the same rows as one stream takes 0.35 to 0.53 times as long for `shift` and run counts, and costs an expensive filter nothing measurable. |
+| #646 | The redundant sort is real at every size measured. A `MemTable` with at least as many batches as target partitions loses its order **in the source**, when it is split. Reading the same rows as one stream, which avoids that sort and the merge after it, takes 0.35 to 0.53 times as long for `shift` and run counts, and costs an expensive filter nothing measurable. |
 | #641 | Confirmed on 48.9M rows: `agg → sort → head` aggregates on one partition and takes 2.9 to 3.5 times as long as `agg → collect → sort → head`, materialization included. |
 | #555 | SeqFrame's own `sort` is the largest gap: it plans its input separately and hands it over without an order, so the planner cannot elide or shorten a sort, whatever the input is known to be. |
 | #531 | The first responsible operator is DataFusion's `SortExec`. Above 1 MiB of buffered input, a sort with more than one key merges one run per input batch, at a cost that grows with the square of the number of batches. One-row batches: 43 ms for 10,000 rows, 21.9 s for 20,000. |
@@ -32,8 +33,9 @@ answer if it is false:
 - **essential**: the rows are not in the needed order.
 - **unordered**: the query needs none.
 
-The 32 runs, diagnostics and matrices are kept locally. The names below identify the experiments.
-[Replay](#replay) generates a new `matrix.md` with one row per query, followed by the order,
+The exact plan of each of the 32 runs, and the digests of its files, are in
+[`ordering_runs.json`](../benchmarks/crossver/ordering_runs.json). [Evidence](#evidence) says where the files are and how to check them, and
+[Replay](#replay) measures a run again. Either way a run has a `matrix.md` with one row per query, followed by the order,
 partitions and co-location each operator states, from the source to the result:
 
 | Run | What it holds |
@@ -67,7 +69,7 @@ The verdict of a step does not depend on the size: 2025 has the plans of 2023.
 
 ## #646: the split source
 
-Median wall milliseconds, four partitions, batches of 8,192 rows:
+Median wall milliseconds of the query, four partitions, batches of 8,192 rows:
 
 | Query | Parquet | Memory | Stream | Stream / memory |
 |---|--:|--:|--:|--:|
@@ -80,6 +82,16 @@ Median wall milliseconds, four partitions, batches of 8,192 rows:
 | Regular-expression filter, count (`events_match_count_*`) | 38.3 | 22.2 | 24.2 | 1.09 |
 | Unordered sum by zone, 2023 (`trace_totals_*`) | 27.2 | 7.1 | 8.3 | 1.17 |
 | Unordered sum by zone, 2025 (`year_totals_*`) | 450 | 96.6 | 100.0 | 1.04 |
+
+The last column compares two layouts, not one sort: the stream also has no `SortPreservingMergeExec`, and other operators above it can be spread
+over partitions in another way. Loading the rows is not in these times. It is the setup, measured apart, and the stream's is
+longer, because `collect()` reads the file in order:
+
+| Setup, median ms | Memory | Stream |
+|---|--:|--:|
+| 2023 (`trace_runs_*`) | 115 | 175 |
+| 2025 (`year_runs_*`) | 1,655 | 2,537 |
+| GH Archive (`events_runs_*`) | 87 | 111 |
 
 **The threshold is exact.** 375 batches at one partition, and 3 batches at four, are not split and not sorted. 4 batches
 at four, and 375 at two, four or eight, are.
@@ -175,6 +187,9 @@ still over the threshold. 40,000 one-row batches take 49.0 s at two partitions a
 twelve trials at two partitions took 12.6 s. The rows are not dealt out evenly (9,802 and 10,198 in the captured run), so the likely
 reason is that one partition got enough to cross the threshold; that trial was not captured.
 
+Batches that own their buffers behave the same: in a probe with batches of 7, one-row input batches took 41 ms as slices of one buffer
+and 48 ms with a buffer each at 16,000 rows, and 2.2 and 2.4 s at 17,000.
+
 `chunks_*` separates the two sides: one-row *input* batches at the default session batch size. 10,000 rows take 20 ms and 100,000
 take 1.4 s, against 9.6 ms in normal batches. So a user can meet a smaller form of this with fragmented Arrow input and
 default settings.
@@ -214,16 +229,18 @@ ranges keeps the order in each partition and cuts zones in two; `trace_totals_pa
 partition, and still needs its final stage (260 partial groups, 257 zones). The split `MemTable` loses `Full` along with
 the order and hashes; at 257 groups that costs nothing.
 
-**For #648.** `trace_runs_stream` against `trace_runs_memory` is the redundant sort alone: 204 of 403 ms. The other 199 ms are the window and the
-boundary count on one thread. The direct Parquet reader did not run for these predicates (`not_eligible`: "the predicate has no fused form").
+**For #648.** `trace_runs_stream` takes 199 ms and `trace_runs_memory` 403. The 204 ms between them are what the split layout costs, not a time of the
+sort: the four sorts and the merge that follows them go away together, while the filter on boundaries and the partial count run on four partitions in both. The
+199 ms that remain include the window on one partition, the exchange, the filter and the count. The direct Parquet reader did not run for these predicates (`not_eligible`: "the predicate has no fused form").
 
 **Several files.** `files_disjoint_lag`, declared across disjoint files, needs no sort. Undeclared, `sort` reads disjoint and
 overlapping files alike on one partition and sorts them all. These files are generated: the catalog has no such layout yet.
 
 **Tied rows, and a warning for #646.** `ties_*` returns a column that differs among rows tied on the declared keys, so it checks their
 order. At four partitions and batches of 8,192 rows every answer was right. At eight partitions and 256 rows, `ties_filter_stream` was wrong in all
-its trials: a `filter` after `collect()` lets the round-robin exchange and the merge interleave tied rows. The rows are still in the declared
-order. This is a [known limitation](reference/limitations.md#order-of-rows-tied-on-every-sort-key) (#572, #585), here on real data. The split `MemTable`
+its trials: a `filter` after `collect()` lets the round-robin exchange and the merge interleave tied rows. Only tied rows moved. A separate probe
+of the same wheel, file and pins compared the rows under each full key: in eight of eight executions 12 of the kept rows were elsewhere, the first at the row the run
+reported, and every key had its own rows. This is a [known limitation](reference/limitations.md#order-of-rows-tied-on-every-sort-key) (#572, #585), here on real data. The split `MemTable`
 got the same rows right in these runs, though it promises nothing either. So a fix of #646 that reads the table as one stream trades
 the sort for this exchange, and has to check ties with small batches. `matrix.md` shows no times for that query, because a wrong answer has none.
 
@@ -254,30 +271,56 @@ with pinned_engine(target_partitions=4, batch_size=8192):
     ran(stream.derive(far=lambda r: r.near_limit + 2**62).sort("far"))  # essential: the sum wraps around
 ```
 
-## Replay
+## Evidence
 
-Use a fresh output directory outside the checkout. For `consumers`:
+The files are too many for this repository. All 32 runs, with their samples, plans and matrices, are in commit
+[`d26cf46`](https://github.com/seqframe/seqframe/tree/d26cf4644b07252de72a6518d8c503bf992bd90f/benchmarks/crossver/results), under `ordering-RUN`.
+No branch holds that commit, so it lasts only as long as GitHub keeps it. seqframe/benchmarks#2 plans their permanent place, and names this commit as the
+source. The digests in `ordering_runs.json` identify the files wherever they are.
+
+To check that each run is complete, that its matrix is what its files give, and that together they cover the suite, with the tests of that commit:
 
 ```bash
-OUT=$(mktemp -d)/consumers
-C=e9dec2352f6f22a981335aa6863a8d0e08847fb4
-python benchmarks/crossver/cli.py run --suite ordering --subject main=commit:$C --subject main-again=commit:$C \
-  --lane equivalent --cpus 0,2,5,7 --blocks 4 --warmups 1 --trials 3 \
-  --workload 'trace_runs_*' --workload 'trace_totals_*' --workload 'trace_zone_size_*' --out "$OUT"
-python benchmarks/crossver/cli.py diagnose "$OUT/run.json" --out "$OUT"
-python benchmarks/crossver/order_matrix.py "$OUT" --out "$OUT/matrix.md"
+git init evidence && cd evidence
+git fetch --depth 1 https://github.com/seqframe/seqframe.git d26cf4644b07252de72a6518d8c503bf992bd90f && git checkout FETCH_HEAD
+PYTHON=path/to/a/python/with/seqframe/and/pytest
+$PYTHON -m pytest --noconftest --import-mode=importlib py-seqframe/tests/test_crossver_ordering.py -k 'committed or counts_every_sort'
 ```
 
-To judge a change, put it in as `--subject candidate=commit:SHA` beside `main`, in the same run. These families answer each issue:
+Those matrices name the source as the place where the order was lost for all three sorts of `trace_zone_size_memory`. That was a defect of `order_matrix.py`,
+fixed since. Made again from the same files, that cell is the only one of the 32 matrices that changes: the first sort answers for the source, the second one
+sorts by a group number that no order knows, and the last one answers for the `CoalescePartitionsExec` above it.
 
-| Issue | `--workload` | Pins |
-|---|---|---|
-| #646 | `trace_lag_*`, `trace_runs_*`, `trace_totals_*`, `events_*`; `ties_declared_*`; `batches_*` | 4 partitions; `batches_*` also with `--batch-size 800000` and `1048576` |
-| #641 | `titles_*`, `domains_*`, `first_last_*` | 4 and 8 partitions |
-| #555 | `trace_*`, `arm_*`, `files_*` | 1, 2, 4 and 8 partitions |
-| #531 | `fragments_*`, `chunks_*` | `--batch-size` 1, 7 and 8192; `--target-partitions` 1, 2 and 8 |
-| #558 | `image_*`, `late_inversion`, `opposite_order` | 4 partitions |
-| #576 | `trace_zone_size_*` | 1, 2, 4 and 8 partitions |
+`order_matrix.py` refuses a run of another version of the suite, whose claims about the rows can differ. So version 1 is read with the checkout of commit `621cfd9` or earlier.
+[`results/ordering`](../benchmarks/crossver/results/ordering) is one small run of version 2, kept as a fixture for the tests, not as a measurement.
+
+## Replay
+
+`order_replay.py` measures recorded runs again with their exact workloads, pins and repetitions, and writes the matrices.
+Give a fresh directory outside the checkout:
+
+```bash
+C=e9dec2352f6f22a981335aa6863a8d0e08847fb4
+python benchmarks/crossver/order_replay.py consumers --subject main=commit:$C --subject main-again=commit:$C --out "$(mktemp -d)"
+```
+
+To judge a change, put it beside `main` in the same run, and take every run that is evidence for its issue:
+
+```bash
+python benchmarks/crossver/order_replay.py --issue 646 --subject main=commit:$C --subject candidate=commit:SHA --out "$(mktemp -d)"
+```
+
+`--issue` takes 646, 641, 555, 531, 558, 576 and 648; `ordering_runs.json` says which runs that is. All 32 took 3.8 hours here, without the attempts
+that were set aside.
+
+### What version 2 changes
+
+- `opposite_order` returned `total_amount`, which differs among tied trips, although only `ties_*` may depend on their order. It now returns the zone. Its
+  answers were valid in version 1, and no number here comes from it.
+- `files_*` wrote its four files in every process, just before the trials, and synced nothing. They are now written once, beside the dataset, and
+  synced. Measured again (four blocks of three trials), the medians are 81, 74 and 80 ms where they were 75, 77 and 81, and the setup is 2 ms instead of 520 to 600.
+- `first_last_alone` is labelled declared, not unordered: `first` and `last` of a group go by the declared order.
+- The independent answers sort with Arrow's stable sort, which takes keys of any type. On the 48.7M trips of 2025 it gives the same order as before.
 
 ## Limits
 
@@ -289,6 +332,9 @@ To judge a change, put it in as `--subject candidate=commit:SHA` beside `main`, 
   so it now has six blocks of one trial. With one trial, single blocks of the same build differ by up to 2.0 times; read its medians only.
   `events_match_rows_*` is left out of `events-128`: its string views make each small batch save the whole buffer it points into, 2.3 GB a trial.
   `window` was split from `window-views` to make both shorter.
+- **The workloads of a run keep one order in every block**, so `trace_runs_stream` always ran after `trace_runs_memory`. Measured in runs of their own, where no other
+  query ran before them, the two take 196 and 409 ms, and `trace_lag_*` 130 and 242: the ratios are not made by what ran before.
+- **`*_collect_top` executes its aggregation while the query is built**, because that is what `collect()` does. The run counts it as planning time. The wall times here include it.
 - **An earlier set of runs was discarded.** Its filter on repository names matched no row, because the catalog replaces names by
   digests, so its answer checked nothing. The suite now refuses such a filter, and everything here was measured with the corrected suite.
 - **Compute times are not shares of the wall time.** They come from one observed trial and are summed over partitions.

@@ -1,0 +1,67 @@
+"""Measure again what docs/BENCHMARK_ORDERING.md reports, or judge a change against it (#669).
+
+    python benchmarks/crossver/order_replay.py RUN... --subject main=commit:SHA --subject candidate=commit:SHA --out DIR
+    python benchmarks/crossver/order_replay.py --issue 646 --subject main=commit:SHA --subject candidate=commit:SHA --out DIR
+
+``ordering_runs.json`` holds the exact workloads, pins and repetitions of every run of that page, the issues
+each one is evidence for, and the digests of the files it gave. For each run this makes ``DIR/RUN`` with the run,
+its diagnostics and the first subject's matrix. Options it does not know, such as ``--offline``, go to ``cli.py``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+if __package__ in (None, ""):
+    here = str(Path(__file__).resolve().parent)
+    sys.path[:] = [entry for entry in sys.path if entry != here]
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from crossver import cli, order_matrix
+else:
+    from . import cli, order_matrix
+
+RECORDED: dict[str, Any] = json.loads(Path(__file__).with_name("ordering_runs.json").read_text())
+
+
+def options(name: str, cpus: str = RECORDED["cpus"]) -> list[str]:
+    """The options of ``cli.py run`` that make the plan of a recorded run."""
+    run = RECORDED["runs"][name]
+    counts = ("target_partitions", "batch_size", "blocks", "warmups", "trials")
+    return [
+        *("--suite", "ordering", "--lane", RECORDED["lane"], "--cpus", cpus),
+        *(text for key in counts for text in (f"--{key.replace('_', '-')}", str(run[key]))),
+        *(text for workload in run["workloads"] for text in ("--workload", workload)),
+    ]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("runs", nargs="*", metavar="RUN", help=", ".join(RECORDED["runs"]))
+    parser.add_argument("--issue", type=int, help="every run that is evidence for this issue")
+    parser.add_argument("--subject", action="append", required=True, metavar="LABEL=KIND:VALUE")
+    parser.add_argument("--cpus", default=RECORDED["cpus"], help="default: those of the recorded runs")
+    parser.add_argument("--out", type=Path, required=True)
+    args, shared = parser.parse_known_args(argv)
+    names = args.runs or [name for name, run in RECORDED["runs"].items() if args.issue in run["issues"]]
+    if (args.runs and args.issue) or not names or not set(names) <= set(RECORDED["runs"]):
+        parser.error("name recorded runs, or give an --issue that has some")
+    shared = ["--timeout", str(RECORDED["timeout_s"]), *shared]
+    for name in names:
+        out = args.out / name
+        subjects = [text for subject in args.subject for text in ("--subject", subject)]
+        status = (
+            cli.main(["run", *options(name, args.cpus), *subjects, *shared, "--out", str(out)])
+            or cli.main(["diagnose", str(out / "run.json"), *shared, "--out", str(out)])
+            or order_matrix.main([str(out), "--out", str(out / "matrix.md")])
+        )
+        if status:
+            return status
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

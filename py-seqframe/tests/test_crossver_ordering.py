@@ -22,7 +22,8 @@ BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
 if str(BENCHMARKS) not in sys.path:
     sys.path.insert(0, str(BENCHMARKS))
 
-from crossver import api, baselines, content, diagnostics, order_matrix, plans, reference, runner, worker
+from crossver import api, baselines, cli, content, diagnostics, order_matrix, order_replay
+from crossver import plans, reference, runner, worker
 from crossver.suites import ordering
 from seqframe._testing import capture_execution, pinned_engine
 
@@ -369,6 +370,58 @@ def test_a_matrix_needs_the_suite_its_run_measured(saved, monkeypatch):
 
 def test_the_digest_of_the_suite_is_the_one_a_run_records(tmp_path):
     assert order_matrix.suite_digest() == runner.stage("ordering", tmp_path)
+
+
+# --- The recorded runs --------------------------------------------------------
+
+RECORDED = order_replay.RECORDED
+
+
+def test_the_recorded_runs_cover_the_suite():
+    assert {w for run in RECORDED["runs"].values() for w in run["workloads"]} == {w.name for w in SUITE.workloads}
+
+
+def test_a_replay_measures_the_recorded_plans(monkeypatch, tmp_path):
+    """Through the parser of the harness, so that a name or an option it would read otherwise is seen here."""
+    made = {}
+
+    def run(args):
+        plan = cli.make_plan(args, SUITE)
+        assert args.subject == ["main=commit:HEAD", "candidate=commit:HEAD"] and args.timeout == 3600 and args.offline
+        made[args.out.name] = plan
+        return 0
+
+    monkeypatch.setattr(cli, "run", run)
+    monkeypatch.setattr(cli, "diagnose", lambda args: 0)
+    monkeypatch.setattr(order_matrix, "main", lambda argv: 0)
+    subjects = ["--subject", "main=commit:HEAD", "--subject", "candidate=commit:HEAD"]
+    shared = [*subjects, "--offline", "--out", str(tmp_path)]
+    assert order_replay.main([*RECORDED["runs"], *shared]) == 0
+    assert set(made) == set(RECORDED["runs"])
+    for name, recorded in RECORDED["runs"].items():
+        assert set(made[name].pop("workloads")) == set(recorded["workloads"])
+        assert made[name] == {
+            "lanes": ["equivalent"],
+            "blocks": recorded["blocks"],
+            "warmups": recorded["warmups"],
+            "trials": recorded["trials"],
+            "pin": {key: recorded[key] for key in ("target_partitions", "batch_size")},
+            "cpus": [0, 2, 5, 7],
+        }
+
+    made.clear()
+    assert order_replay.main(["--issue", "646", *shared]) == 0
+    assert "ties_filter_stream" in RECORDED["runs"]["ties-256-8"]["workloads"] and "ties-256-8" in made
+    made.clear()
+    monkeypatch.setattr(cli, "diagnose", lambda args: 2)
+    assert order_replay.main(["window", "views", *shared]) == 2
+    assert list(made) == ["window"]  # It stops at what failed.
+
+
+@pytest.mark.parametrize("names", [[], ["window", "nothing"], ["--issue", "1"], ["window", "--issue", "646"]])
+def test_a_replay_names_recorded_runs(names, tmp_path):
+    with pytest.raises(SystemExit):
+        order_replay.main([*names, "--subject", "main=commit:HEAD", "--out", str(tmp_path)])
 
 
 def test_a_matrix_needs_diagnostics_of_its_own_run(capsys):
