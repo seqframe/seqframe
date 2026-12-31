@@ -394,14 +394,23 @@ def test_a_replay_measures_the_recorded_plans(monkeypatch, tmp_path):
     """Through the parser of the harness, so that a name or an option it would read otherwise is seen here."""
     made = {}
 
+    def shared_by_both(args):
+        return args.store, args.repo, args.catalog, args.dataset_cache, args.offline, args.timeout
+
     def run(args):
         plan = cli.make_plan(args, SUITE)
-        assert args.subject == ["main=commit:HEAD", "candidate=commit:HEAD"] and args.timeout == 3600 and args.offline
+        assert args.subject == ["main=commit:HEAD", "candidate=commit:HEAD"]
+        assert shared_by_both(args) == expected
         made[args.out.name] = plan
         return 0
 
+    def diagnose(args):
+        assert (args.run, shared_by_both(args)) == (args.out / "run.json", expected)
+        return 0
+
+    expected = (cli.default_store().expanduser(), cli.REPO, None, cli.default_dataset_cache().expanduser(), True, 3600)
     monkeypatch.setattr(cli, "run", run)
-    monkeypatch.setattr(cli, "diagnose", lambda args: 0)
+    monkeypatch.setattr(cli, "diagnose", diagnose)
     monkeypatch.setattr(order_matrix, "main", lambda argv: 0)
     subjects = ["--subject", "main=commit:HEAD", "--subject", "candidate=commit:HEAD"]
     shared = [*subjects, "--offline", "--out", str(tmp_path)]
@@ -422,15 +431,35 @@ def test_a_replay_measures_the_recorded_plans(monkeypatch, tmp_path):
     assert order_replay.main(["--issue", "646", *shared]) == 0
     assert "ties_filter_stream" in RECORDED["runs"]["ties-256-8"]["workloads"] and "ties-256-8" in made
     made.clear()
+    expected = (*(tmp_path / name for name in ("store", "repo", "catalog", "cache")), True, 60)
+    places = [text for name in ("store", "repo", "catalog") for text in (f"--{name}", str(tmp_path / name))]
+    places += ["--dataset-cache", str(tmp_path / "cache"), "--timeout", "60", "--cpus", "none"]
+    assert order_replay.main(["window", "window", *places, *shared]) == 0
+    assert made["window"]["cpus"] is None
+    made.clear()
     monkeypatch.setattr(cli, "diagnose", lambda args: 2)
-    assert order_replay.main(["window", "views", *shared]) == 2
+    assert order_replay.main(["window", "views", *places, *shared]) == 2
     assert list(made) == ["window"]  # It stops at what failed.
 
 
-@pytest.mark.parametrize("names", [[], ["window", "nothing"], ["--issue", "1"], ["window", "--issue", "646"]])
-def test_a_replay_names_recorded_runs(names, tmp_path):
-    with pytest.raises(SystemExit):
-        order_replay.main([*names, "--subject", "main=commit:HEAD", "--out", str(tmp_path)])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["window", "nothing"],
+        ["--issue", "1"],
+        ["window", "--issue", "646"],
+        ["window", "--blocks", "1"],  # The plan is the recorded one, and `diagnose` would refuse this after the run.
+        ["window", "views"],
+    ],
+    ids=" ".join,
+)
+def test_a_replay_refuses_before_it_measures(arguments, monkeypatch, tmp_path):
+    (tmp_path / "views").mkdir()
+    monkeypatch.setattr(cli, "main", lambda argv: pytest.fail("started"))
+    with pytest.raises(SystemExit) as refused:
+        order_replay.main([*arguments, "--subject", "main=commit:HEAD", "--out", str(tmp_path)])
+    assert refused.value.code == 2
 
 
 def test_a_matrix_needs_diagnostics_of_its_own_run(capsys):

@@ -297,7 +297,7 @@ sorts by a group number that no order knows, and the last one answers for the `C
 ## Replay
 
 `order_replay.py` measures recorded runs again with their exact workloads, pins and repetitions, and writes the matrices.
-Give a fresh directory outside the checkout:
+Give a fresh directory outside the checkout, and `--cpus none` on a host without affinity (macOS), or that host's own CPUs:
 
 ```bash
 C=e9dec2352f6f22a981335aa6863a8d0e08847fb4
