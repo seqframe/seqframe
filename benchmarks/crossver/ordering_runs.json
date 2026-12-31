@@ -3,7 +3,7 @@
   "lane": "equivalent",
   "timeout_s": 3600,
   "build": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
-  "evidence": {"commit": "d26cf4644b07252de72a6518d8c503bf992bd90f", "directory": "benchmarks/crossver/results/ordering-RUN", "suite_version": 1, "suite_sha256": "65fee4d3bcc9a157d4d6674699ac3c3441551124287df47ea2efedd72c3af68f"},
+  "evidence": {"tag": "evidence/ordering-669", "commit": "d26cf4644b07252de72a6518d8c503bf992bd90f", "directory": "benchmarks/crossver/results/ordering-RUN", "suite_version": 1, "suite_sha256": "65fee4d3bcc9a157d4d6674699ac3c3441551124287df47ea2efedd72c3af68f"},
   "runs": {
     "window": {
       "issues": [646, 555], "target_partitions": 4, "batch_size": 8192, "blocks": 4, "warmups": 1, "trials": 3,

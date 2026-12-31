@@ -137,8 +137,10 @@ def only_ties_moved(actual, expected, trips):
     keys = [trips[key].to_numpy() for key in ordering.TRIP]
     starts = np.concatenate([[True], np.any([key[1:] != key[:-1] for key in keys], axis=0)])
     group = pa.array(np.cumsum(starts))
+    if len(actual) != len(group):
+        return False
     placed = [content.digest(t.append_column("group", group), ordered=False) for t in (actual, expected)]
-    return len(actual) == len(group) and placed[0] == placed[1]
+    return placed[0] == placed[1]
 
 
 def test_the_tie_check_refuses_rows_that_do_not_tie():
@@ -149,6 +151,7 @@ def test_the_tie_check_refuses_rows_that_do_not_tie():
     assert not only_ties_moved(expected.take([0, 2, 1, 3]), expected, trips)  # Another drop-off time.
     assert not only_ties_moved(expected.take([0, 1, 3, 2]), expected, trips)  # Another pickup time.
     assert not only_ties_moved(expected.take([0, 0, 2, 3]), expected, trips)
+    assert not only_ties_moved(expected.slice(0, 3), expected, trips)
 
 
 ORDERED_TRIPS = [w for w in SUITE.workloads if w.dataset in ("taxi-2023-ordered", "taxi-2025-ordered") and w.ordered]

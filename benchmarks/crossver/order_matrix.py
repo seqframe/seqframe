@@ -227,8 +227,9 @@ def render(run: Any, found: Any, label: str) -> str:
         raise InvalidInput(f"the run is of the suite {run['suite']['id']}, which does not say what order its inputs have")
     if (here := suite_digest()) != run["suite"]["sha256"]:
         raise InvalidInput(
-            f"the run measured suite {run['suite']['sha256'][:12]}, version {run['suite']['version']}, and this checkout has {here[:12]}: "
-            "what is true of the rows may differ, so use the checkout the run was made with"
+            f"the digest of the run's suite, version {run['suite']['version']}, and of the harness files it ran with is "
+            f"{run['suite']['sha256'][:12]}, and this checkout's is {here[:12]}: its claims about the rows may be others, "
+            "so use the checkout the run was made with"
         )
     timed = {(r["lane"], r["workload"]): r for r in compare.flatten(run)["records"] if r["subject"] == label}
     records = [r for r in found["records"] if r["subject"] == label]

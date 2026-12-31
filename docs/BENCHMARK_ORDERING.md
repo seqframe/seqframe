@@ -275,14 +275,14 @@ with pinned_engine(target_partitions=4, batch_size=8192):
 
 The files are too many for this repository. All 32 runs, with their samples, plans and matrices, are in commit
 [`d26cf46`](https://github.com/seqframe/seqframe/tree/d26cf4644b07252de72a6518d8c503bf992bd90f/benchmarks/crossver/results), under `ordering-RUN`.
-No branch holds that commit, so it lasts only as long as GitHub keeps it. seqframe/benchmarks#2 plans their permanent place, and names this commit as the
-source. The digests in `ordering_runs.json` identify the files wherever they are.
+It is on no branch, and the tag `evidence/ordering-669` keeps it. Do not delete the tag before the files are in seqframe/benchmarks (seqframe/benchmarks#2), which names
+this commit as their source. The digests in `ordering_runs.json` identify the files wherever they are.
 
 To check that each run is complete, that its matrix is what its files give, and that together they cover the suite, with the tests of that commit:
 
 ```bash
 git init evidence && cd evidence
-git fetch --depth 1 https://github.com/seqframe/seqframe.git d26cf4644b07252de72a6518d8c503bf992bd90f && git checkout FETCH_HEAD
+git fetch --depth 1 https://github.com/seqframe/seqframe.git evidence/ordering-669 && git checkout FETCH_HEAD
 PYTHON=path/to/a/python/with/seqframe/and/pytest
 $PYTHON -m pytest --noconftest --import-mode=importlib py-seqframe/tests/test_crossver_ordering.py -k 'committed or counts_every_sort'
 ```
@@ -319,7 +319,7 @@ that were set aside.
   answers were valid in version 1, and no number here comes from it.
 - `files_*` wrote its four files in every process, just before the trials, and synced nothing. They are now written once on a host, beside the dataset,
   read-only, synced, and by a process of their own, so that Arrow's memory and threads stay out of the measured one. The first measured process still waits for
-  them, so its `setup_s` is longer: over a second, where the others take 3 ms. Measured again with fresh files (the plan of the run `files`), the medians
+  them, so its `setup_s` is longer: over a second, where the others take 3 ms. Measured again with the plan of the run `files`, the medians
   are 81, 73 and 82 ms where they were 75, 77 and 81.
 - `first_last_alone` is labelled declared, not unordered: `first` and `last` of a group go by the declared order.
 - The independent answers sort with Arrow's stable sort, which takes keys of any type. On the 48.7M trips of 2025 it gives the same order as before.
