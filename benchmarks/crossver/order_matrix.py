@@ -12,9 +12,11 @@ knowing an order. It measures nothing, and only reads what the diagnostics hold.
 from __future__ import annotations
 
 import argparse
+import itertools
 import re
 import runpy
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -54,11 +56,15 @@ def below(nodes: list[dict[str, Any]], index: int) -> Iterator[int]:
 
 
 def lost_at(executions: list[dict[str, Any]], nodes: list[dict[str, Any]], index: int) -> str:
-    """The lowest place under a sort where the plan no longer has an order, or that it has another one."""
+    """The operator under a sort that has no order while its own input has one or it is the source, or that the order is another."""
     path = list(below(nodes, index))
-    source = nodes[path[-1]]
+    # Only down to the next operator that has an order: what is lost under that one is another sort's to answer for.
+    unordered = list(itertools.takewhile(lambda i: not nodes[i]["output_ordering"], path))
+    if not unordered:
+        return f"nowhere: it knew {keys(nodes[path[0]]['output_ordering'])}, not {keys(nodes[index]['output_ordering'])}"
+    lowest = nodes[unordered[-1]]
     stable = [e for e in executions if e["site"] == "sort_input"]
-    if source["name"] == "StreamingTableExec" and not source["output_ordering"] and stable:
+    if lowest["name"] == "StreamingTableExec" and stable:
         # `sort` reads its input through a stream that plans it separately (`TableOrder`).
         # The capture does not say which input belongs to which sort, so with several it is not guessed.
         if len(stable) > 1:
@@ -66,11 +72,7 @@ def lost_at(executions: list[dict[str, Any]], nodes: list[dict[str, Any]], index
         root = stable[0]["nodes"][0]
         known = keys(root["output_ordering"])
         return f"the stream a stable sort reads its input through ({'knew ' + known if known else 'which knew none'})"
-    for i in reversed(path):
-        if not nodes[i]["output_ordering"]:
-            where = "source " if i == path[-1] else ""
-            return f"{where}{nodes[i]['name']} ({nodes[i]['partitions']} partitions)"
-    return f"nowhere: it knew {keys(nodes[path[0]]['output_ordering'])}, not {keys(nodes[index]['output_ordering'])}"
+    return f"{'source ' if len(unordered) == len(path) else ''}{lowest['name']} ({lowest['partitions']} partitions)"
 
 
 def rows_read(executions: list[dict[str, Any]], nodes: list[dict[str, Any]], index: int) -> int | None:
@@ -78,13 +80,15 @@ def rows_read(executions: list[dict[str, Any]], nodes: list[dict[str, Any]], ind
     n = nodes[index]
     if n["rows_in"] is not None:
         return n["rows_in"]
-    if not n["fetch"]:
+    if n["fetch"] is None:
         # A memory source counts no rows, but a sort without a fetch returns all it read.
         return plans.rows_out(nodes, index)
     # A stable sort's input is an execution of its own, and that of a collected table is the collection.
     for site in ("sort_input", "materialize"):
         roots = [e["nodes"] for e in executions if e["site"] == site]
-        if len(roots) != 1:
+        if not roots:
+            continue
+        if len(roots) > 1:  # The capture does not say which of them belongs to this sort.
             return None
         if (rows := plans.rows_out(roots[0], 0)) is not None:
             return rows
@@ -209,12 +213,23 @@ def transitions(record: dict[str, Any]) -> list[str]:
     return lines
 
 
+def suite_digest() -> str:
+    """The digest a run made with this checkout records, of the module ``ORDER`` comes from among others."""
+    with tempfile.TemporaryDirectory() as directory:
+        return runner.stage("ordering", Path(directory))
+
+
 def render(run: Any, found: Any, label: str) -> str:
     """The matrix and every plan's transitions, as Markdown."""
     if found["run_sha256"] != run.sha256:
         raise InvalidInput("the diagnostics are of another run")
     if run["suite"]["id"] != "ordering":
         raise InvalidInput(f"the run is of the suite {run['suite']['id']}, which does not say what order its inputs have")
+    if (here := suite_digest()) != run["suite"]["sha256"]:
+        raise InvalidInput(
+            f"the run measured suite {run['suite']['sha256'][:12]}, version {run['suite']['version']}, and this checkout has {here[:12]}: "
+            "what is true of the rows may differ, so use the checkout the run was made with"
+        )
     timed = {(r["lane"], r["workload"]): r for r in compare.flatten(run)["records"] if r["subject"] == label}
     records = [r for r in found["records"] if r["subject"] == label]
     if not records:
@@ -223,15 +238,18 @@ def render(run: Any, found: Any, label: str) -> str:
     lines = [
         f"# Plan matrix of `{label}`",
         "",
-        f"Commit `{run['subjects'][label]['commit']}`, {pin['target_partitions']} partitions, batches of {pin['batch_size']:,} rows, "
-        f"CPUs {','.join(map(str, cpus)) if cpus else 'not pinned'}. Generated by `order_matrix.py`; times are medians of the run.",
+        f"Commit `{run['subjects'][label]['commit']}`, CPUs {','.join(map(str, cpus)) if cpus else 'not pinned'}. The equivalent lane is "
+        f"pinned to {pin['target_partitions']} partitions and batches of {pin['batch_size']:,} rows. Generated by `order_matrix.py`.",
         "",
         "`Sorted` counts the rows each sort read, `Merged` the rows and partitions of each order-preserving merge. Their milliseconds are the "
         "operator's own compute time in one observed trial, summed over partitions that ran at once: not a part of the wall time. "
         "`Verdict` compares a sort with the data, not with what the planner knew.",
         "",
-        "| Workload | Rows are | Sorted | Order lost at | Verdict | Merged | Aggregation | Source partitions | Wall ms | CPU ms | CPU/wall | First output ms | Peak MiB | Same build again |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "Times are medians of the run. `Setup` opens the input, which includes loading it where the source is in memory, and is not part of "
+        "`Wall`. Two sources differ in more than their sorts, so the difference of their times is that of the layouts.",
+        "",
+        "| Workload | Rows are | Sorted | Order lost at | Verdict | Merged | Aggregation | Source partitions | Setup ms | Wall ms | CPU ms | CPU/wall | First output ms | Peak MiB | Same build again |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     details = []
     noise = again(run, label)
@@ -260,6 +278,7 @@ def render(run: Any, found: Any, label: str) -> str:
         else:
             plan = (f"{r['status']}: {'; '.join(r.get('reasons', ['only the plan is known']))}", "", "", "", "", "")
         times = (
+            milliseconds(metrics["setup_s"]),
             milliseconds(wall),
             milliseconds(cpu),
             "–" if not wall or cpu is None else f"{cpu / wall:.2f}",
@@ -273,7 +292,7 @@ def render(run: Any, found: Any, label: str) -> str:
     total = sum(spilled(r) for r in captured)
     if busy:
         beside = sum(b > 1 for b in busy)
-        lines += ["", f"Other processes used more than one core beside {beside} of {len(busy)} processes, and at most {max(busy):.1f}."]
+        lines += ["", f"Other processes used more than one core beside {beside} of the run's {len(busy)} processes, of all subjects, and at most {max(busy):.1f}."]
     lines += ["", f"Rows spilled to disk, in all {len(captured)} captured workloads: {total:,}.", "", "## Transitions", ""]
     lines.append("What each operator states of its output, from the source to the result. It is the planner's knowledge, not the data's.")
     return "\n".join([*lines, *details]) + "\n"

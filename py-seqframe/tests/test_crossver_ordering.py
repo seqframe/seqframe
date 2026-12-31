@@ -22,7 +22,7 @@ BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
 if str(BENCHMARKS) not in sys.path:
     sys.path.insert(0, str(BENCHMARKS))
 
-from crossver import api, baselines, content, order_matrix, plans, reference, runner, worker
+from crossver import api, baselines, content, diagnostics, order_matrix, plans, reference, runner, worker
 from crossver.suites import ordering
 from seqframe._testing import capture_execution, pinned_engine
 
@@ -286,12 +286,12 @@ def test_the_matrix_counts_every_sort_of_the_plans(inputs, top_k, monkeypatch, t
         sha256 = "a" * 64
 
     run = Run(
-        suite={"id": "ordering"},
+        suite={"id": "ordering", "sha256": order_matrix.suite_digest()},
         subjects={"main": {"commit": "test", "wheel_sha256": "b" * 64}},
         plan={"cpus": None, "pin": {"target_partitions": 2, "batch_size": 256}},
         observations=[],
     )
-    metrics = {"wall_s": 0.012, "cpu_s": 0.024, "first_output_s": 0.001, "peak_rss_bytes": 2**20}
+    metrics = {"setup_s": 0.5, "wall_s": 0.012, "cpu_s": 0.024, "first_output_s": 0.001, "peak_rss_bytes": 2**20}
     monkeypatch.setattr(baselines, "read_run", lambda path: run)
     monkeypatch.setattr(order_matrix.diagnostics, "read", lambda path: {"run_sha256": run.sha256, "records": [captured]})
     monkeypatch.setattr(order_matrix.compare, "flatten", lambda run: {"records": [dict(case, metrics=metrics)]})
@@ -299,8 +299,76 @@ def test_the_matrix_counts_every_sort_of_the_plans(inputs, top_k, monkeypatch, t
     matrix = capsys.readouterr().out
     assert "| `opposite_order` | essential |" in matrix
     assert "| essential |" in matrix.split("keys ×", 1)[1]
-    assert "| 12.0 | 24.0 | 2.00 | 1.0 | 1 |" in matrix
+    assert "| 500.0 | 12.0 | 24.0 | 2.00 | 1.0 | 1 |" in matrix
     assert "| SortExec" in matrix
+
+
+def test_the_rows_of_a_top_k_come_from_the_collection_it_reads(inputs):
+    """No operator under it counts them, whether or not the sort reads its input in an execution of its own."""
+    path = inputs["taxi-2023-ordered"]
+    with pinned_engine(target_partitions=2, batch_size=256), capture_execution() as seen:
+        ordering.totals(seqframe.SeqFrame.read_parquet(path)).collect().sort("trips").head(5).to_arrow()
+    executions = [plans.normalized(e, [path]) for e in seen["executions"]]
+    assert sorted(e["site"] for e in executions) == ["materialize", "sort_input", "to_arrow"]
+    without = [e for e in executions if e["site"] != "sort_input"]
+    twice = [*without, next(e for e in executions if e["site"] == "materialize")]
+    for held, rows in ((executions, 4), (without, 4), (twice, None)):  # Of two collections, neither is guessed.
+        (top,) = order_matrix.sorts({"executions": held})
+        assert (top["fetch"], top["rows"]) == (5, rows)
+
+
+# A run of four workloads at eight partitions and batches of 256 rows, on the data of the suite.
+SAVED = BENCHMARKS / "crossver" / "results" / "ordering"
+
+
+@pytest.fixture
+def saved(monkeypatch):
+    """The saved run, taken as one of this checkout: an edit of the suite does not change how its files are read."""
+    run = baselines.read_run(SAVED / "run.json")
+    monkeypatch.setattr(order_matrix, "suite_digest", lambda: run["suite"]["sha256"])
+    return run
+
+
+def test_the_matrix_of_a_saved_run_is_made_from_its_files(saved, capsys, tmp_path):
+    assert order_matrix.main([str(SAVED), "--out", str(tmp_path / "matrix.md")]) == 0
+    assert order_matrix.main([str(SAVED)]) == 0
+    matrix = capsys.readouterr().out
+    assert (tmp_path / "matrix.md").read_text() == matrix == (SAVED / "matrix.md").read_text()
+    lines = [line for line in matrix.splitlines() if line.startswith(("| Workload", "| `"))]
+    header, *rows = ([c.strip() for c in line.strip("|").split(" | ")] for line in lines)
+    cells = {row[0].strip("`"): dict(zip(header, row, strict=True)) for row in rows}
+    assert set(cells) == set(saved["plan"]["workloads"])
+    wrong = {o["workload"] for o in saved["observations"] if o["status"] == "wrong_result"}
+    assert wrong == {"ties_filter_stream"}
+    for name, row in cells.items():
+        times = {row["Setup ms"], row["Wall ms"], row["CPU ms"], row["Peak MiB"]}
+        if name in wrong:  # No time, and the reason in place of the sorts.
+            assert times == {"–"} and "wrong_result; column total_amount" in row["Sorted"]
+        else:
+            assert "–" not in times and " keys ×" in row["Sorted"] and row["Verdict"] in ("redundant", "essential")
+
+
+def test_each_sort_of_a_plan_has_its_own_place_where_the_order_was_lost(saved):
+    """The first sort answers for the source. The next ones read what it put in order again."""
+    records = diagnostics.read(SAVED / "diagnostics.json")["records"]
+    record = next(r for r in records if r["workload"] == "trace_zone_size_memory")
+    last, middle, first = (s["lost_at"] for s in order_matrix.sorts(record))
+    assert first == "source DataSourceExec (8 partitions)"
+    assert middle.startswith("nowhere: it knew PULocationID, ") and "not __group_id__, " in middle
+    assert last == "CoalescePartitionsExec (1 partitions)"
+
+
+def test_a_matrix_needs_the_suite_its_run_measured(saved, monkeypatch):
+    """Or today's claims about the rows would be put next to the plans of other queries."""
+    found = diagnostics.read(SAVED / "diagnostics.json")
+    assert order_matrix.render(saved, found, "main")
+    monkeypatch.setattr(order_matrix, "suite_digest", lambda: "0" * 64)
+    with pytest.raises(runner.InvalidInput, match="use the checkout the run was made with"):
+        order_matrix.render(saved, found, "main")
+
+
+def test_the_digest_of_the_suite_is_the_one_a_run_records(tmp_path):
+    assert order_matrix.suite_digest() == runner.stage("ordering", tmp_path)
 
 
 def test_a_matrix_needs_diagnostics_of_its_own_run(capsys):

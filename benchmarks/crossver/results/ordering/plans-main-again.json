@@ -1,0 +1,57 @@
+{
+ "schema": "ltseq-crossver-plan-diff/1",
+ "advisory": true,
+ "base": {
+  "label": "main",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "0efe8438e46f084d183deeaf41f7e7f04a17245b1be10950f5798d32ed5fda82",
+  "run_sha256": "af99d57005d86f3af42e2914bdd8c0c1d8f8f8f51e82e6301143107e0803b697"
+ },
+ "candidate": {
+  "label": "main-again",
+  "commit": "e9dec2352f6f22a981335aa6863a8d0e08847fb4",
+  "wheel_sha256": "af4620e617fb76ff55b711e0c00a9527b59424f9bc40abcced733c693950eba5",
+  "diagnostics_sha256": "0efe8438e46f084d183deeaf41f7e7f04a17245b1be10950f5798d32ed5fda82",
+  "run_sha256": "af99d57005d86f3af42e2914bdd8c0c1d8f8f8f51e82e6301143107e0803b697"
+ },
+ "rows": [
+  {
+   "lane": "equivalent",
+   "workload": "trace_zone_size_memory",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "ties_filter_stream",
+   "status": "unavailable",
+   "basis": null,
+   "reasons": [
+    "base: the run has no timing to explain: it is wrong_result",
+    "base: column total_amount, row 727483: 56.65, expected -56.65",
+    "candidate: the run has no timing to explain: it is wrong_result",
+    "candidate: column total_amount, row 727483: 56.65, expected -56.65"
+   ],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "opposite_order",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  },
+  {
+   "lane": "equivalent",
+   "workload": "files_overlapping_sort",
+   "status": "same_plan",
+   "basis": "execution",
+   "reasons": [],
+   "changes": null
+  }
+ ]
+}

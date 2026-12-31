@@ -178,6 +178,24 @@ python benchmarks/crossver/cli.py run --suite public --subject main=commit:857a7
 python benchmarks/crossver/cli.py diagnose OUT/run.json --out OUT
 ```
 
+## `ordering`: a small run for the tests
+
+Four workloads of the `ordering` suite, version 2, on `main` at `e9dec23`, twice, with two blocks of one trial at 8 partitions and batches of 256
+rows (#669). `test_crossver_ordering.py` makes `matrix.md` again from it. It is too short to compare times.
+The measurements are in [BENCHMARK_ORDERING.md](../../../docs/BENCHMARK_ORDERING.md).
+
+`ties_filter_stream` is wrong on purpose: `filter` after `collect()` does not keep the order of tied rows (#585), and a wrong
+answer has no time. An edit of the suite does not call for a new run here, because the tests take the run's own digest for the current one.
+
+```bash
+python benchmarks/crossver/cli.py run --suite ordering --subject main=commit:e9dec2352f6f22a981335aa6863a8d0e08847fb4 \
+  --subject main-again=commit:e9dec2352f6f22a981335aa6863a8d0e08847fb4 --lane equivalent --cpus 0,2,5,7 \
+  --blocks 2 --warmups 1 --trials 1 --target-partitions 8 --batch-size 256 --workload trace_zone_size_memory \
+  --workload ties_filter_stream --workload opposite_order --workload files_overlapping_sort --out OUT
+python benchmarks/crossver/cli.py diagnose OUT/run.json --out OUT
+python benchmarks/crossver/order_matrix.py OUT --out OUT/matrix.md
+```
+
 ## `broken-inputs`: wheels, good and broken
 
 `v0.1.0` against three wheel files, at 10,000 rows. The broken ones are made
