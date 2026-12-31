@@ -161,21 +161,42 @@ def split(rows: int, overlapping: bool) -> list[Any]:
 def files(overlapping: bool) -> Callable[[Any, str], Any]:
     """The dataset as four files, each in the order of ``id``, whose ranges of ``id`` follow each other or overlap.
 
-    Written next to the run's scratch files, in the time of ``setup_s``.
+    They are kept beside the dataset, on the same storage. Only the first process that needs them on a
+    host writes them, and syncs them before it goes on, so no later trial runs beside the writeback.
     """
 
     def setup(package: Any, path: str) -> Any:
-        import tempfile
+        import os
 
-        import pyarrow.parquet as pq
-
-        table = pq.read_table(path)
-        directory = tempfile.mkdtemp(prefix="files-", dir=".")
-        for i, part in enumerate(split(len(table), overlapping)):
-            pq.write_table(table.take(part), f"{directory}/part-{i}.parquet", row_group_size=50_000)
+        directory = f"{path.removesuffix('.parquet')}-{'overlapping' if overlapping else 'disjoint'}"
+        if not os.path.isdir(directory):
+            write_files(path, directory, overlapping)
         return scan(package, directory)
 
     return setup
+
+
+def write_files(path: str, directory: str, overlapping: bool) -> None:
+    """Write the four files elsewhere and rename them into place, so that ``directory`` is complete or absent."""
+    import os
+    import tempfile
+
+    import pyarrow.parquet as pq
+
+    table = pq.read_table(path)
+    with tempfile.TemporaryDirectory(prefix="files-", dir=os.path.dirname(path)) as scratch:
+        partial = f"{scratch}/files"
+        os.mkdir(partial)
+        for i, part in enumerate(split(len(table), overlapping)):
+            with open(f"{partial}/part-{i}.parquet", "xb") as file:
+                pq.write_table(table.take(part), file, row_group_size=50_000)
+                file.flush()
+                os.fsync(file.fileno())
+        try:
+            os.rename(partial, directory)
+        except OSError:
+            if not os.path.isdir(directory):  # Another process was first: its files hold the same rows.
+                raise
 
 
 # --- Queries ------------------------------------------------------------------
@@ -187,7 +208,7 @@ def lag(t: Any) -> Any:
 
 
 def boundaries(t: Any) -> Any:
-    """The same window, and after it only the first trip of each zone, so that a large input has a small result."""
+    """The same window, and after it only the first trip of each zone but the first, so that the result is small."""
     return (
         t.derive(previous=lambda r: r.PULocationID.shift(1))
         .filter(lambda r: r.PULocationID != r.previous)
@@ -253,14 +274,14 @@ def in_order(t: Any, keys: tuple[str, ...], desc: tuple[str, ...] = ()) -> bool:
 
 def put_in_order(t: Any, keys: tuple[str, ...], already: bool, desc: tuple[str, ...] = ()) -> Any:
     """``t`` stably sorted by ``keys``. ``already`` is what the workload claims of its input, and is checked."""
-    import numpy as np
+    import pyarrow.compute as pc
 
     if in_order(t, keys, desc) != already:
         raise ValueError(f"the rows are {'not ' if already else ''}in the order of {', '.join(keys)}")
     if already:
         return t
-    columns = [t[key].to_numpy().astype(np.int64) for key in keys]
-    return t.take(np.lexsort([-c if key in desc else c for key, c in zip(keys, columns, strict=True)][::-1]))
+    order = [(key, "descending" if key in desc else "ascending") for key in keys]
+    return t.take(pc.call_function("sort_indices", [t], pc.SortOptions(order)))  # Arrow's sort is stable.
 
 
 def lagged(t: Any, value: str, *kept: str) -> Any:
@@ -623,11 +644,11 @@ for source, read in SOURCES.items():
             expect_kept if step == "filter" else expect_file_order,
         )
 add(
-    "opposite_order", ESSENTIAL, "taxi-2023-ordered", "newest-trips-first", parquet((), *TRIP),
-    lambda t: t.sort("tpep_pickup_datetime", desc=True).select("tpep_pickup_datetime", "total_amount"),
+    "opposite_order", ESSENTIAL, "taxi-2023-ordered", "zones-of-newest-trips-first", parquet((), *TRIP),
+    lambda t: t.sort("tpep_pickup_datetime", desc=True).select("tpep_pickup_datetime", "PULocationID"),
     lambda t: (
         put_in_order(t, ("tpep_pickup_datetime",), False, desc=("tpep_pickup_datetime",))
-        .select(["tpep_pickup_datetime", "total_amount"])
+        .select(["tpep_pickup_datetime", "PULocationID"])
     ),
 )
 
@@ -701,7 +722,7 @@ for name, plan in (
 ):
     alone = name == "first_last_alone"
     add(
-        name, UNORDERED if alone else ESSENTIAL, "wikimedia-ordered",
+        name, DECLARED if alone else ESSENTIAL, "wikimedia-ordered",
         "first-and-last-title" if alone else "first-and-last-title-of-top",
         lambda package, path: scan(package, path).assume_sorted(*VIEWS, desc=VIEWS_DESC),
         plan, expect_first_and_last(not alone), ordered=not alone,
@@ -752,7 +773,7 @@ for name, order, overlapping in (("disjoint", WITHHELD, False), ("overlapping", 
 
 SUITE = Suite(
     id="ordering",
-    version=1,
+    version=2,
     datasets=(
         catalog("taxi-2023-original", *TAXI_2023, "large", "original"),
         catalog("taxi-2023-ordered", *TAXI_2023, "large", "ordered"),

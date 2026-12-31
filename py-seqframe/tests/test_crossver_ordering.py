@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 import pytest
 
@@ -21,7 +22,7 @@ BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
 if str(BENCHMARKS) not in sys.path:
     sys.path.insert(0, str(BENCHMARKS))
 
-from crossver import baselines, content, order_matrix, plans, reference, runner, worker
+from crossver import api, baselines, content, order_matrix, plans, reference, runner, worker
 from crossver.suites import ordering
 from seqframe._testing import capture_execution, pinned_engine
 
@@ -87,7 +88,9 @@ def pageviews():
 
 @pytest.fixture(scope="module")
 def inputs(tmp_path_factory):
-    clocks = dataclasses.replace(SUITE.dataset("clocks-1m"), rows=ROWS)
+    generated = SUITE.dataset("clocks-1m")
+    assert isinstance(generated, api.Dataset)
+    clocks = dataclasses.replace(generated, rows=ROWS)
     tables = {
         "taxi-2023-ordered": trips(pa.int64()),
         "taxi-2025-ordered": trips(pa.int32()),
@@ -104,28 +107,88 @@ def inputs(tmp_path_factory):
     return {name: str(directory / f"{name}.parquet") for name in tables}
 
 
-@pytest.mark.parametrize("workload", SUITE.workloads, ids=lambda w: w.name)
-def test_every_query_gives_its_independent_answer(inputs, tmp_path, monkeypatch, workload):
-    """And its claim about the order of its input holds, or the answer would raise."""
-    monkeypatch.chdir(tmp_path)  # Where a workload of several files writes them.
-    path = inputs[workload.dataset]
+def measured(workload, path, tmp_path):
+    """One result of the workload on ``path``, as the harness hands it to the reference."""
     (adapter,) = workload.adapters
-    request = {"dataset": path, "warmups": 1, "trials": 1, "export": str(tmp_path / "out.arrow")}
+    request = {"dataset": str(path), "warmups": 1, "trials": 1, "export": str(tmp_path / "out.arrow")}
     context, _, reason = worker.layout(seqframe, {"target_partitions": 4, "batch_size": 256})
     assert reason == ""
     with context:
         answer = worker.measure(seqframe, workload, adapter, request)
     assert answer["samples"]["rows"][0] > 0
-    result = {"workload": workload.name, "contract": adapter.contract, "path": worker.export_path(request["export"], 0)}
-    judged = reference.validate(SUITE, {"results": [result], "datasets": {workload.dataset: path}})
-    if workload.name in ordering.TIE_SENSITIVE:  # docs/reference/limitations.md: the same rows, in the order of the keys.
-        expected = workload.expected[workload.contract](pq.read_table(path))
+    return {"workload": workload.name, "contract": adapter.contract, "path": worker.export_path(request["export"], 0)}
+
+
+def verdicts(result, workload, path):
+    return reference.validate(SUITE, {"results": [result], "datasets": {workload.dataset: path}})["verdicts"]
+
+
+def kept_trips(table, name):
+    return table.filter(pc.field("trip_distance") > 1.0) if "filter" in name else table
+
+
+def only_ties_moved(actual, expected, trips):
+    """Whether ``actual`` has the rows of ``expected`` in the order of all three keys of ``trips``, its input in order.
+
+    A query returns only one of the keys. But the rows of one full key are at the same places in every right
+    answer, so each such range has to hold the same rows, in any order.
+    """
+    keys = [trips[key].to_numpy() for key in ordering.TRIP]
+    starts = np.concatenate([[True], np.any([key[1:] != key[:-1] for key in keys], axis=0)])
+    group = pa.array(np.cumsum(starts))
+    placed = [content.digest(t.append_column("group", group), ordered=False) for t in (actual, expected)]
+    return len(actual) == len(group) and placed[0] == placed[1]
+
+
+def test_the_tie_check_refuses_rows_that_do_not_tie():
+    times = stamps(np.array([0, 0, 0, 5]))
+    trips = pa.table(dict(zip(ordering.TRIP, ([1] * 4, times, stamps(np.array([9, 9, 10, 9]))), strict=True)))
+    expected = pa.table({"PULocationID": [1] * 4, "total_amount": [1.0, 2.0, 3.0, 4.0]})
+    assert only_ties_moved(expected.take([1, 0, 2, 3]), expected, trips)
+    assert not only_ties_moved(expected.take([0, 2, 1, 3]), expected, trips)  # Another drop-off time.
+    assert not only_ties_moved(expected.take([0, 1, 3, 2]), expected, trips)  # Another pickup time.
+    assert not only_ties_moved(expected.take([0, 0, 2, 3]), expected, trips)
+
+
+ORDERED_TRIPS = [w for w in SUITE.workloads if w.dataset in ("taxi-2023-ordered", "taxi-2025-ordered") and w.ordered]
+
+
+@pytest.mark.parametrize("workload", ORDERED_TRIPS, ids=lambda w: w.name)
+def test_only_the_ties_family_depends_on_the_order_of_tied_trips(inputs, workload):
+    """The suite's promise: everywhere else, a wrong result is more than the known limit on tied rows (#585)."""
+    keys = ordering.MANIFEST if workload.name.startswith("arm_manifest") else ordering.TRIP
+    table = pq.read_table(inputs[workload.dataset])
+    moved = shuffled(table).sort_by([(key, "ascending") for key in keys])
+    answer = workload.expected[workload.contract]
+    same = content.digest(answer(moved), ordered=True) == content.digest(answer(table), ordered=True)
+    assert same == (not workload.name.startswith("ties_"))
+
+
+@pytest.mark.parametrize("workload", SUITE.workloads, ids=lambda w: w.name)
+def test_every_query_gives_its_independent_answer(inputs, tmp_path, workload):
+    """And its claim about the order of its input holds, or the answer would raise."""
+    path = inputs[workload.dataset]
+    result = measured(workload, path, tmp_path)
+    if workload.name in ordering.TIE_SENSITIVE:  # docs/reference/limitations.md: only tied rows may change places.
+        table = pq.read_table(path)
         with pa.memory_map(result["path"]) as source:
             actual = pa.ipc.open_file(source).read_all()
-        assert actual["PULocationID"] == expected["PULocationID"]
-        assert content.digest(actual, ordered=False) == content.digest(expected, ordered=False)
+        assert only_ties_moved(actual, workload.expected[workload.contract](table), kept_trips(table, workload.name))
     else:
-        assert judged["verdicts"] == [["valid", None]]
+        assert verdicts(result, workload, path) == [["valid", None]]
+
+
+UNORDERED = [w for w in SUITE.workloads if ordering.ORDER[w.name] == ordering.UNORDERED]
+
+
+@pytest.mark.parametrize("workload", UNORDERED, ids=lambda w: w.name)
+def test_an_unordered_query_needs_no_order_and_no_declaration(inputs, tmp_path, monkeypatch, workload):
+    """`first` and `last` of a group do: they go by the declared keys."""
+    monkeypatch.setattr(seqframe.SeqFrame, "assume_sorted", lambda self, *keys, **options: self)
+    path = inputs[workload.dataset]
+    pq.write_table(shuffled(pq.read_table(path)), tmp_path / "shuffled.parquet")
+    result = measured(workload, tmp_path / "shuffled.parquet", tmp_path)
+    assert verdicts(result, workload, path) == [["valid", None]]
 
 
 def test_the_generated_columns_are_what_their_workloads_say(inputs):
@@ -143,6 +206,42 @@ def test_a_false_claim_about_an_input_is_refused(already):
     table = pa.table({"a": [1, 1, 2], "b": [1, 2, 1] if not already else [2, 1, 1]})
     with pytest.raises(ValueError, match="in the order of a, b"):
         ordering.put_in_order(table, ("a", "b"), already)
+
+
+def test_an_input_is_put_in_order_whatever_the_type_of_its_keys():
+    columns = {"f": [0.75, 0.25, 0.25, 2.5], "s": ["b", "b", "a", "a"], "i": [0, -(2**63), 1, 2], "row": range(4)}
+    table = pa.table(columns)
+    for keys, desc, rows in (
+        (("f",), (), [1, 2, 0, 3]),
+        (("s", "f"), (), [2, 3, 1, 0]),
+        (("s",), ("s",), [0, 1, 2, 3]),
+        (("i",), ("i",), [3, 2, 0, 1]),
+    ):
+        already = rows == [0, 1, 2, 3]
+        assert ordering.put_in_order(table, keys, already, desc)["row"].to_pylist() == rows
+
+
+@pytest.mark.parametrize("overlapping", [False, True])
+def test_several_files_are_written_once_beside_the_dataset(tmp_path, monkeypatch, overlapping):
+    work, store = tmp_path / "cwd", tmp_path / "datasets"
+    work.mkdir()
+    store.mkdir()
+    monkeypatch.chdir(work)
+    path = store / "clocks.parquet"
+    rows = pa.table({"id": range(10)})
+    pq.write_table(rows, path)
+    setup = ordering.files(overlapping)
+    assert setup(seqframe, str(path)).to_arrow().sort_by("id") == rows
+    (directory,) = (p for p in store.iterdir() if p.is_dir())  # No scratch directory is left.
+    held = [pq.read_table(directory / f"part-{i}.parquet")["id"].to_pylist() for i in range(4)]
+    assert sorted(sum(held, [])) == list(range(10)) and all(part == sorted(part) for part in held)
+    assert (sum(held, []) == list(range(10))) != overlapping
+    before = {p.name: p.stat().st_mtime_ns for p in directory.iterdir()}
+    assert setup(seqframe, str(path)).to_arrow().sort_by("id") == rows
+    ordering.write_files(str(path), str(directory), overlapping)  # As a process that lost the race to be first.
+    assert {p.name: p.stat().st_mtime_ns for p in directory.iterdir()} == before
+    assert sorted(p.name for p in store.iterdir()) == sorted([path.name, directory.name])
+    assert not list(work.iterdir())
 
 
 def test_a_filter_that_keeps_no_row_is_refused(inputs):
