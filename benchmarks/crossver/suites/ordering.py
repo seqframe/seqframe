@@ -158,26 +158,41 @@ def split(rows: int, overlapping: bool) -> list[Any]:
     return [np.arange(i, rows, 4) for i in range(4)] if overlapping else np.array_split(np.arange(rows), 4)
 
 
+PARTS = tuple(f"part-{i}.parquet" for i in range(4))
+
+
 def files(overlapping: bool) -> Callable[[Any, str], Any]:
     """The dataset as four files, each in the order of ``id``, whose ranges of ``id`` follow each other or overlap.
 
-    They are kept beside the dataset, on the same storage. Only the first process that needs them on a
-    host writes them, and syncs them before it goes on, so no later trial runs beside the writeback.
+    They are kept beside the dataset. The first process on a host that needs them has another process write them, and
+    waits until they are synced: Arrow's memory and threads would stay in a measured process, and the writeback would
+    meet its trials. So only the ``setup_s`` of that process is longer.
     """
 
     def setup(package: Any, path: str) -> Any:
         import os
+        import subprocess
+        import sys
 
         directory = f"{path.removesuffix('.parquet')}-{'overlapping' if overlapping else 'disjoint'}"
         if not os.path.isdir(directory):
-            write_files(path, directory, overlapping)
+            root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            code = f"import sys; sys.path.append(sys.argv[1]); from {__name__} import write_files as w; w(*sys.argv[2:])"
+            how = "overlapping" if overlapping else ""
+            subprocess.run([sys.executable, "-I", "-c", code, root, path, directory, how], check=True)
+        if sorted(os.listdir(directory)) != list(PARTS):
+            raise ValueError(f"{directory} does not hold {', '.join(PARTS)} and nothing else: delete it")
         return scan(package, directory)
 
     return setup
 
 
-def write_files(path: str, directory: str, overlapping: bool) -> None:
-    """Write the four files elsewhere and rename them into place, so that ``directory`` is complete or absent."""
+def write_files(path: str, directory: str, overlapping: str) -> None:
+    """Write the four files elsewhere and rename them into place, so that ``directory`` is complete or absent.
+
+    They are read-only, as the harness's own datasets are. Their rows need no digest: every answer is
+    checked against the dataset they were made from, whose digest the harness checks.
+    """
     import os
     import tempfile
 
@@ -187,11 +202,15 @@ def write_files(path: str, directory: str, overlapping: bool) -> None:
     with tempfile.TemporaryDirectory(prefix="files-", dir=os.path.dirname(path)) as scratch:
         partial = f"{scratch}/files"
         os.mkdir(partial)
-        for i, part in enumerate(split(len(table), overlapping)):
-            with open(f"{partial}/part-{i}.parquet", "xb") as file:
+        for name, part in zip(PARTS, split(len(table), bool(overlapping)), strict=True):
+            with open(f"{partial}/{name}", "xb") as file:
                 pq.write_table(table.take(part), file, row_group_size=50_000)
                 file.flush()
+                os.fchmod(file.fileno(), 0o444)
                 os.fsync(file.fileno())
+        entries = os.open(partial, os.O_RDONLY)
+        os.fsync(entries)
+        os.close(entries)
         try:
             os.rename(partial, directory)
         except OSError:

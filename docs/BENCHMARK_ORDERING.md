@@ -317,8 +317,10 @@ that were set aside.
 
 - `opposite_order` returned `total_amount`, which differs among tied trips, although only `ties_*` may depend on their order. It now returns the zone. Its
   answers were valid in version 1, and no number here comes from it.
-- `files_*` wrote its four files in every process, just before the trials, and synced nothing. They are now written once, beside the dataset, and
-  synced. Measured again (four blocks of three trials), the medians are 81, 74 and 80 ms where they were 75, 77 and 81, and the setup is 2 ms instead of 520 to 600.
+- `files_*` wrote its four files in every process, just before the trials, and synced nothing. They are now written once on a host, beside the dataset,
+  read-only, synced, and by a process of their own, so that Arrow's memory and threads stay out of the measured one. The first measured process still waits for
+  them, so its `setup_s` is longer: over a second, where the others take 3 ms. Measured again with fresh files (the plan of the run `files`), the medians
+  are 81, 73 and 82 ms where they were 75, 77 and 81.
 - `first_last_alone` is labelled declared, not unordered: `first` and `last` of a group go by the declared order.
 - The independent answers sort with Arrow's stable sort, which takes keys of any type. On the 48.7M trips of 2025 it gives the same order as before.
 

@@ -8,12 +8,12 @@ Times are medians of the run. `Setup` opens the input, which includes loading it
 
 | Workload | Rows are | Sorted | Order lost at | Verdict | Merged | Aggregation | Source partitions | Setup ms | Wall ms | CPU ms | CPU/wall | First output ms | Peak MiB | Same build again |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `trace_zone_size_memory` | declared | 3,066,766 by 3 keys ×1, 209 ms; 3,066,766 by 5 keys ×8, 1,526 ms; 3,066,766 by 3 keys ×8, 795 ms | CoalescePartitionsExec (1 partitions); nowhere: it knew PULocationID, tpep_pickup_datetime, tpep_dropoff_datetime, __group_pos__, not __group_id__, PULocationID, tpep_pickup_datetime, tpep_dropoff_datetime, __group_pos__; source DataSourceExec (8 partitions) | redundant | 3,066,766 of 8, 135 ms; 3,066,766 of 8, 89 ms | – | 8 | 147.1 | 2,389.9 | 4,816.6 | 2.02 | 2,202.6 | 607 | 1.01 (1.00–1.03) |
+| `trace_zone_size_memory` | declared | 3,066,766 by 3 keys ×1, 199 ms; 3,066,766 by 5 keys ×8, 1,471 ms; 3,066,766 by 3 keys ×8, 807 ms | CoalescePartitionsExec (1 partitions); nowhere: it knew PULocationID, tpep_pickup_datetime, tpep_dropoff_datetime, __group_pos__, not __group_id__, PULocationID, tpep_pickup_datetime, tpep_dropoff_datetime, __group_pos__; source DataSourceExec (8 partitions) | redundant | 3,066,766 of 8, 134 ms; 3,066,766 of 8, 90 ms | – | 8 | 151.4 | 2,389.3 | 4,867.9 | 2.04 | 2,201.1 | 611 | 1.00 (0.97–1.03) |
 | `ties_filter_stream` | declared | unavailable: the run has no timing to explain: it is wrong_result; column total_amount, row 727483: 56.65, expected -56.65 | – | – | – | – | – | – | – | – | – | – | – | – |
-| `opposite_order` | essential | 3,066,766 by 2 keys ×8, 3,162 ms | the stream a stable sort reads its input through (knew PULocationID, tpep_pickup_datetime) | essential | 3,066,766 of 8, 100 ms; 3,066,766 of 8, 77 ms | – | 8, 8 of 8 | 1.6 | 4,627.8 | 5,200.9 | 1.12 | 337.2 | 386 | 1.61 (0.93–2.30) |
-| `files_overlapping_sort` | essential | 1,000,000 by 2 keys ×8, 232 ms | the stream a stable sort reads its input through (which knew none) | essential | 1,000,000 of 8, 30 ms | – | 8, 1 of 1 | 594.4 | 226.3 | 384.6 | 1.70 | 49.3 | 294 | 0.93 (0.84–1.03) |
+| `opposite_order` | essential | 3,066,766 by 2 keys ×8, 3,765 ms | the stream a stable sort reads its input through (knew PULocationID, tpep_pickup_datetime) | essential | 3,066,766 of 8, 103 ms; 3,066,766 of 8, 79 ms | – | 8, 8 of 8 | 1.5 | 5,686.2 | 5,925.0 | 1.04 | 334.0 | 358 | 0.90 (0.80–1.00) |
+| `files_overlapping_sort` | essential | 1,000,000 by 2 keys ×8, 258 ms | the stream a stable sort reads its input through (which knew none) | essential | 1,000,000 of 8, 35 ms | – | 8, 1 of 1 | 598.4 | 228.3 | 372.9 | 1.63 | 85.4 | 164 | 0.92 (0.79–1.05) |
 
-Other processes used more than one core beside 0 of the run's 16 processes, of all subjects, and at most 0.9.
+Other processes used more than one core beside 1 of the run's 16 processes, of all subjects, and at most 1.2.
 
 Rows spilled to disk, in all 3 captured workloads: 0.
 

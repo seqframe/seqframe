@@ -232,6 +232,9 @@ def test_several_files_are_written_once_beside_the_dataset(tmp_path, monkeypatch
     rows = pa.table({"id": range(10)})
     pq.write_table(rows, path)
     setup = ordering.files(overlapping)
+    own = pq.write_table
+    # Not in this process, which would be a measured one: Arrow's memory and threads would stay in it.
+    monkeypatch.setattr(pq, "write_table", lambda *args, **options: pytest.fail("written in the measured process"))
     assert setup(seqframe, str(path)).to_arrow().sort_by("id") == rows
     (directory,) = (p for p in store.iterdir() if p.is_dir())  # No scratch directory is left.
     held = [pq.read_table(directory / f"part-{i}.parquet")["id"].to_pylist() for i in range(4)]
@@ -239,10 +242,16 @@ def test_several_files_are_written_once_beside_the_dataset(tmp_path, monkeypatch
     assert (sum(held, []) == list(range(10))) != overlapping
     before = {p.name: p.stat().st_mtime_ns for p in directory.iterdir()}
     assert setup(seqframe, str(path)).to_arrow().sort_by("id") == rows
-    ordering.write_files(str(path), str(directory), overlapping)  # As a process that lost the race to be first.
+    monkeypatch.setattr(pq, "write_table", own)
+    ordering.write_files(str(path), str(directory), "overlapping" if overlapping else "")  # Having lost the race.
     assert {p.name: p.stat().st_mtime_ns for p in directory.iterdir()} == before
     assert sorted(p.name for p in store.iterdir()) == sorted([path.name, directory.name])
     assert not list(work.iterdir())
+    assert {p.stat().st_mode & 0o777 for p in directory.iterdir()} == {0o444}
+    for damage in (lambda: (directory / "part-3.parquet").unlink(), lambda: (directory / "part-9.parquet").touch()):
+        damage()  # One file short, and then four with a wrong one.
+        with pytest.raises(ValueError, match="delete it"):
+            setup(seqframe, str(path))
 
 
 def test_a_filter_that_keeps_no_row_is_refused(inputs):
