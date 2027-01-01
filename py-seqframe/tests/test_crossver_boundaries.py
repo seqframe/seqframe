@@ -8,6 +8,8 @@ the frozen facts and answers are checked; and that the report keeps runs and gro
 import dataclasses
 import hashlib
 import json
+import shutil
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -380,9 +382,16 @@ def test_an_archived_run_answers_the_contracts_the_suite_has_now(archive, name):
     assert {w: run["suite"]["workloads"][w] for w in run["plan"]["workloads"]} == {w: now[w] for w in run["plan"]["workloads"]}
 
 
-def test_the_archive_has_the_first_suite_with_the_digest_its_runs_recorded(archive, monkeypatch, tmp_path):
-    monkeypatch.setattr(runner, "HERE", archive / "suite-1" / "crossver")
-    assert runner.stage("boundaries", tmp_path / "staged") == RECORDED["evidence"]["suites"]["1"]
+def test_a_copy_of_the_harness_with_the_first_suite_has_the_digest_its_runs_recorded(archive, tmp_path):
+    """The replay of docs/BENCHMARK_BOUNDARIES.md: version 1 over a copy, which has to run its own files and not the checkout's."""
+    now = order_matrix.suite_digest("boundaries")
+    copy = tmp_path / "benchmarks"
+    shutil.copytree(BENCHMARKS / "crossver", copy / "crossver", ignore=shutil.ignore_patterns("results", "__pycache__"))
+    shutil.copytree(archive / "suite-1", copy, dirs_exist_ok=True)
+    code = "from crossver.order_matrix import suite_digest; print(suite_digest('boundaries'))"
+    found = subprocess.run([sys.executable, "-c", code], cwd=copy, capture_output=True, text=True, check=True)
+    assert found.stdout.strip() == RECORDED["evidence"]["suites"]["1"]
+    assert order_matrix.suite_digest("boundaries") == now
 
 
 def test_the_archived_replay_ran_the_same_plan_on_the_same_builds(archive):

@@ -11,8 +11,8 @@ physical cores (`--cpus 0,2,5,7`). Suite [`boundaries`](../benchmarks/crossver/s
 
 ## Answers
 
-- **The general path finds boundaries at about 15 million rows a second, from memory, on one thread.** That holds for 0.5% and for 100% of rows
-  starting a run. The direct Parquet reader gives the same count 76 to 174 times faster, but only for a predicate written with `shift` on one sorted file.
+- **The general path finds boundaries at about 15 million rows a second, from memory, on one thread.** One million rows
+  are counted at 15.9 million a second where 1% of them start a run (`runs_uniform`) and at 15.7 million where all do (`runs_alternating`). The direct Parquet reader gives the same count 76 to 174 times faster, but only for a predicate written with `shift` on one sorted file.
 - **For a run count, most of the time is the boundary window. For everything that returns rows it is not.** `first()` and the run
   aggregates spend most of theirs on group numbers, a second and third window and a sort. A faster boundary test alone cannot reach that.
 - **#644 made two forms of one question trade places.** `group_ordered(r.key)` counts in 0.05 to 0.45 times its time in 0.3.0, and
@@ -175,11 +175,18 @@ difference than that is not a finding.
 **Cross-revision replay.** `events` was measured again an hour later from its saved file, with the same wheels and plan (`events-replay` in the archive). The medians of `main` are within 4% of
 the first run, except `runs_events_original` at 8%, and every ratio to 0.3.0 is within 0.1 of the first.
 
+`events` is of version 1, so this puts the version 1 files over a copy of the committed harness, in a directory of its own. It writes nothing to the checkout:
+
 ```bash
-mkdir b0 && tar -xJf benchmarks/crossver/results/boundaries/evidence.tar.xz -C b0
-cp -r b0/suite-1/. benchmarks/  # `events` is of version 1. `git restore benchmarks` takes this back.
-python benchmarks/crossver/cli.py run --like b0/events/run.json --out OUT
-python benchmarks/crossver/cli.py compare OUT/run.json --base-run b0/events/run.json --base main --candidate main
+COPY="$(mktemp -d)"
+git archive HEAD benchmarks | tar -x -C "$COPY"
+tar -xJf "$COPY/benchmarks/crossver/results/boundaries/evidence.tar.xz" -C "$COPY"
+cp -r "$COPY/suite-1/." "$COPY/benchmarks/"
+# The suite digest of the copy. It has to be that of version 1 in boundary_runs.json, cf21ef3b707b...
+(cd "$COPY/benchmarks" && python -c "from crossver.order_matrix import suite_digest; print(suite_digest('boundaries'))")
+# --repo is where the builds' commits are looked up, since the copy is not a repository.
+python "$COPY/benchmarks/crossver/cli.py" --repo . run --like "$COPY/events/run.json" --out "$COPY/again"
+python "$COPY/benchmarks/crossver/cli.py" compare "$COPY/again/run.json" --base-run "$COPY/events/run.json" --base main --candidate main
 ```
 
 ## Replay
