@@ -1,0 +1,44 @@
+{
+  "cpus": "0,2,5,7",
+  "lane": "equivalent",
+  "timeout_s": 3600,
+  "build": "8bf664543477d4d71a5a36ee6b3bcbd33c76381f",
+  "evidence": {"archive": "boundaries/evidence.tar.xz", "sha256": "a2988b2314fbace00ef5347fb9140a01238cdfa594dadd7148f68752546d0eb6", "suites": {"1": "cf21ef3b707bf45863e90fc55dc4614ac855a611091782c13543a4cf7adad18f", "2": "f430dc4c6ed66353deff02ad411adc4ecb40fdb0cab2155f0e7526b9003c48f9"}},
+  "runs": {
+    "events": {
+      "suite_version": 1, "issues": [557, 554, 560, 561, 235, 648], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 3,
+      "workloads": ["runs_events_parquet", "predicate_events_parquet", "first_events_parquet", "distinct_events_parquet", "groups_events_parquet", "keys_events_parquet", "pattern_events_parquet", "pipeline_events_parquet", "runs_events_ordered", "predicate_events_ordered", "first_events_ordered", "distinct_events_ordered", "groups_events_ordered", "keys_events_ordered", "pattern_events_ordered", "pipeline_events_ordered", "runs_events_original", "predicate_events_original", "first_events_original", "distinct_events_original", "groups_events_original", "keys_events_original", "pattern_events_original", "pipeline_events_original"],
+      "evidence": {"run.json": "fc739204a2c2714399cedbd346243eea2696f290b3ff737c24a57f88ea4579b9", "diagnostics.json": "4c2f1b2054d1b692d222a96cd866a5ee4dc4783c6294b89a9a5c021d2aecb22a"}
+    },
+    "trips": {
+      "suite_version": 1, "issues": [557, 554, 560, 561, 235, 648], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 3,
+      "workloads": ["runs_trips_parquet", "predicate_trips_parquet", "first_trips_parquet", "distinct_trips_parquet", "groups_trips_parquet", "keys_trips_parquet", "pattern_trips_parquet", "pipeline_trips_parquet", "runs_trips_ordered", "predicate_trips_ordered", "first_trips_ordered", "distinct_trips_ordered", "groups_trips_ordered", "keys_trips_ordered", "pattern_trips_ordered", "pipeline_trips_ordered", "runs_trips_original", "predicate_trips_original", "first_trips_original", "distinct_trips_original", "groups_trips_original", "keys_trips_original", "pattern_trips_original", "pipeline_trips_original"],
+      "evidence": {"run.json": "a7c276cf47650967a130eae3a9b387de31a6ef94270123456eb529b8128aefaa", "diagnostics.json": "e66479c99277e202cfb3c32a6a99c3ef774da8abe317fd6bf9f9cd5b83fc512c"}
+    },
+    "year": {
+      "suite_version": 1, "issues": [557, 554, 648], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["runs_year_parquet", "predicate_year_parquet", "groups_year_parquet", "pattern_year_parquet", "pipeline_year_parquet"],
+      "evidence": {"run.json": "6d9a397545bb97cb2cc40f327071edc1959f49b1f5c62203188bcb03b2f74a71", "diagnostics.json": "2c51dbba9a7c4d907cf3ea46302f8ed593d6eb4308d65e0d9c2e0665b9aa716c"}
+    },
+    "partitions": {
+      "suite_version": 2, "issues": [557, 560, 561], "target_partitions": 4, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["partitions_trips_parquet", "partitions_trips_ordered", "partitions_trips_original"],
+      "evidence": {"run.json": "a5a06f2e6ce81f01328d9bcf427200cdff59b412117ac4893e47f9f199a1754d", "diagnostics.json": "47cb7f88d24eefc0d1bad3b13fdbbfbad1207c115ef683457349447a68a423a9"}
+    },
+    "made": {
+      "suite_version": 1, "issues": [557, 560, 561], "target_partitions": 1, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["runs_uniform", "predicate_uniform", "first_uniform", "distinct_uniform", "groups_uniform", "keys_uniform", "pattern_uniform", "runs_alternating", "predicate_alternating", "first_alternating", "distinct_alternating", "groups_alternating", "keys_alternating", "pattern_alternating", "runs_skewed", "predicate_skewed", "first_skewed", "distinct_skewed", "groups_skewed", "keys_skewed", "pattern_skewed", "runs_nullable", "predicate_nullable", "first_nullable", "distinct_nullable", "groups_nullable", "keys_nullable", "pattern_nullable", "runs_offsets", "predicate_offsets", "first_offsets", "distinct_offsets", "groups_offsets", "keys_offsets", "pattern_offsets", "runs_utf8", "distinct_utf8", "groups_utf8", "pattern_utf8", "runs_dictionary", "distinct_dictionary", "groups_dictionary", "pattern_dictionary", "runs_composite", "distinct_composite", "groups_composite", "keys_composite"],
+      "evidence": {"run.json": "312e0086e0d2b1cf1b10633356ad72290552556ef3340c5283f24a947c6948e6", "diagnostics.json": "186dbd5df119b8714ab97cd8231fa0f6f3b7c958b9a3165f8bcd138f0c475bc4"}
+    },
+    "fragmented": {
+      "suite_version": 1, "issues": [557, 560, 561], "target_partitions": 1, "batch_size": 8192, "blocks": 3, "warmups": 1, "trials": 2,
+      "workloads": ["runs_fragmented", "predicate_fragmented", "first_fragmented", "distinct_fragmented", "groups_fragmented", "keys_fragmented", "pattern_fragmented"],
+      "evidence": {"run.json": "58054d0bbaae62d27de53c23d1371f284618e8bbd1d46c2d6dc3bdf9437a29a3", "diagnostics.json": "491564864dd2d3287216e05dc335d4682a64bc4006d7d9341e52b4930558defc"}
+    },
+    "edges": {
+      "suite_version": 2, "issues": [557, 560, 561], "target_partitions": 2, "batch_size": 8192, "blocks": 2, "warmups": 1, "trials": 2,
+      "workloads": ["runs_aba", "predicate_aba", "first_aba", "distinct_aba", "groups_aba", "keys_aba", "pattern_aba", "partitions_aba", "runs_empty", "predicate_empty", "first_empty", "distinct_empty", "groups_empty", "keys_empty", "pattern_empty", "partitions_empty", "runs_spanning", "predicate_spanning", "first_spanning", "distinct_spanning", "groups_spanning", "keys_spanning", "pattern_spanning", "partitions_spanning"],
+      "evidence": {"run.json": "f52c85bb82e991595138f8698df200223904e94d5acfa62d160de21097625453", "diagnostics.json": "7565c2fa09969b6388eae261a260f38bb4eaca1dc9e6710d79f1c15f05e820a1"}
+    }
+  }
+}

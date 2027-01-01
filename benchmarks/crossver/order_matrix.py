@@ -17,7 +17,7 @@ import re
 import runpy
 import sys
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -217,10 +217,10 @@ def transitions(record: dict[str, Any]) -> list[str]:
     return lines
 
 
-def suite_digest() -> str:
-    """The digest a run made with this checkout records, of the module ``ORDER`` comes from among others."""
+def suite_digest(suite: str = "ordering") -> str:
+    """The digest a run of ``suite`` made with this checkout records, of the module ``ORDER`` comes from among others."""
     with tempfile.TemporaryDirectory() as directory:
-        return runner.stage("ordering", Path(directory))
+        return runner.stage(suite, Path(directory))
 
 
 def render(run: Any, found: Any, label: str) -> str:
@@ -306,6 +306,11 @@ def render(run: Any, found: Any, label: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    return report(parser, render, argv)
+
+
+def report(parser: argparse.ArgumentParser, render: Callable[[Any, Any, str], str], argv: list[str] | None) -> int:
+    """Print or write what ``render`` makes of a directory's run and diagnostics for one subject."""
     parser.add_argument("directory", type=Path, help="a directory with a run.json and its diagnostics.json")
     parser.add_argument("--subject", help="default: the run's first")
     parser.add_argument("--out", type=Path, help="write to this file, which may not exist, instead of printing")
