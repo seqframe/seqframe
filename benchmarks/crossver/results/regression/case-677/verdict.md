@@ -4,8 +4,10 @@ No calibrated metric is beyond its limit.
 
 - Base `base`: commit `857a7f913a81c3e600a6f9d3e3bf9118bdf0f0b2`, wheel `29cfde60e8477224`
 - Candidate `candidate`: commit `da9813d4dce3e24d548b8bbaf50f9f1fcb1744e7`, wheel `e92c1461ec10cfe3`
-- Run `e9efcd776e6abd69`, calibration `1f1b187f3fd41a88`
+- Run `e9efcd776e6abd69`, calibration `ea511e0b6b716f11`
 - 6 metrics enforced. The others are advisory.
+
+A ratio is the median of the block ratios, unless its row says otherwise.
 
 | Lane | Workload | Metric | Ratio | Blocks | Base against itself | Limit | State |
 |---|---|---|---|---|---|---|---|

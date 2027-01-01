@@ -114,7 +114,7 @@ def test_a_metric_without_a_ratio_in_one_run_has_no_limit(make):
         if o["subject"] == "again":
             settle(o, status="wrong_result", reason="other rows")
     cells = regression.calibrate([read(r) for r in runs], "base", "again", ["placed"])["cells"]["equivalent"]["w"]
-    assert {cell["why"] for cell in cells.values()} == {"a calibration run has no ratio"}
+    assert {cell["why"] for cell in cells.values()} == {"only 20 of 24 calibration blocks have a ratio"}
 
 
 @pytest.mark.parametrize(
@@ -132,6 +132,20 @@ def test_runs_that_are_not_repetitions_are_no_calibration(make, change, message)
     runs = [make(started=i) for i in range(3)]
     change(runs)
     with pytest.raises(subjects.InvalidInput, match=message):
+        regression.calibrate([read(r) for r in runs], "base", "again", ["placed"])
+
+
+def other_data(run, dataset=None):
+    """The same suite over other bytes, which its digest does not show."""
+    datasets = run["suite"]["datasets"]
+    datasets[dataset or next(iter(datasets))]["sha256"] = "9" * 64
+    return run
+
+
+def test_runs_over_other_data_are_no_calibration(make):
+    runs = [make(started=i) for i in range(3)]
+    other_data(runs[2])
+    with pytest.raises(subjects.InvalidInput, match=r"read different data: w: dataset\.\w+ differs"):
         regression.calibrate([read(r) for r in runs], "base", "again", ["placed"])
 
 
@@ -240,6 +254,28 @@ def test_limits_of_another_environment_judge_nothing(make, change, why):
     assert regression.exit_status(verdict) == 1
 
 
+def test_limits_of_other_data_judge_nothing(make):
+    verdict = check(other_data(make()), calibrated(make))
+    assert (verdict["verdict"], verdict["reason_code"], verdict["cells"]) == ("invalid", "incompatible_inputs", [])
+    assert [p["detail"].split(" differs")[0] for p in verdict["problems"]] == [f"w: dataset.{next(iter(make()['suite']['datasets']))}"]
+    assert regression.exit_status(verdict) == 1
+
+
+def test_a_workload_that_was_not_calibrated_is_advisory_whatever_it_reads(make):
+    run = make(new=3.0, workloads=("w", "x"))
+    suite = run["suite"]
+    [name] = suite["datasets"]
+    suite["datasets"]["more"] = {**suite["datasets"][name], "sha256": "9" * 64}
+    suite["workloads"]["x"]["dataset"] = "more"
+    for o in run["observations"]:
+        if (o["subject"], o["workload"]) == ("new", "w"):
+            o["samples"] = copy.deepcopy(next(b["samples"] for b in run["observations"] if b["subject"] == "base"))
+    verdict = check(run, calibrated(make))
+    assert (verdict["reason_code"], verdict["enforced"]) == ("no_regression", 3)
+    new = [cell for cell in verdict["cells"] if cell["workload"] == "x"]
+    assert {(cell["state"], cell["why"]) for cell in new} == {("advisory", "it was not calibrated")} and len(new) == 3
+
+
 def test_the_worst_problem_decides(make):
     run = make(new=3.0, workloads=("w", "x"))
     for o in run["observations"]:
@@ -265,6 +301,26 @@ def test_an_approved_budget_replaces_the_noise_limit_of_what_it_prices(make):
     beyond = check(make(new=1.35), calibration, **price)
     assert states(beyond)["wall_s"] == "budget_exceeded"
     assert beyond["budgets"]["M4-rolling-sum"]["ratio"] == 1.3
+
+
+@pytest.mark.parametrize(
+    "factors, of_medians, paired, state",
+    [([1.0, 1.6, 1.1, 1.1], 1.35, 1.1, "budget_exceeded"), ([1.5, 1.0, 1.5, 1.5], 1.25, 1.5, "ok")],
+    ids=["beyond", "within"],
+)
+def test_a_budget_is_held_against_the_ratio_of_the_median_times(make, factors, of_medians, paired, state):
+    """As Deliverable U states them. The blocks differ in speed, so the median of their ratios is on the other side of 1.3."""
+    base = [1.0, 2.0, 2.0, 4.0]
+    run = make(base=base, again=base, new=[b * f for b, f in zip(base, factors, strict=True)])
+    for o in run["observations"]:
+        for name in ("wall_s", "cpu_s", "execute_s", "first_output_s"):
+            o["samples"][name] = [o["samples"][name][0]] * 2
+    verdict = check(run, calibrated(make), budgets={"M4-rolling-sum": "w"}, approved=APPROVED)
+    wall, cpu = verdict["cells"][:2]
+    assert (wall["state"], wall["statistic"]) == (state, "ratio of the median times")
+    assert (wall["ratio"], wall["paired_ratio"]) == (pytest.approx(of_medians), pytest.approx(paired))
+    assert (cpu["statistic"], cpu["ratio"]) == ("median of the block ratios", pytest.approx(paired))
+    assert f"{of_medians:.3f} (ratio of the median times; median of the block ratios: {paired:.3f})" in regression.render(verdict)
 
 
 def test_noise_above_a_budget_cannot_resolve_it(make):
@@ -538,6 +594,58 @@ def test_the_committed_controls_were_judged_as_they_should_be(evidence):
             again = regression.check(run, "base", "base-again", name, calibration, digest, observed=observed)
             assert json.loads(json.dumps(again)) == verdict
     assert (EVIDENCE / "job" / "controls.md").read_text() == regression_job.render_controls(rows)
+
+
+def lose_workload(calibration):
+    for workload in ("group_sum", "group_sum_10k"):
+        del calibration["cells"]["equivalent"][workload]
+
+
+def lose_lane(calibration):
+    calibration["lanes"].append("defaults")
+
+
+def lose_declaration(calibration):
+    del calibration["inputs"]["group_sum"]
+
+
+def lose_block(calibration):
+    """Not the one that the limit follows from, which would show in the limit."""
+    blocks = calibration["cells"]["equivalent"]["group_sum"]["wall_s"]["same_build"][0]
+    blocks.remove(min(blocks, key=lambda r: abs(r - 1)))
+
+
+def lose_blocks_of_a_run(calibration):
+    calibration["cells"]["equivalent"]["group_sum"]["wall_s"]["same_build"][0].clear()
+
+
+def repeat_block(calibration):
+    first, second, *_ = calibration["cells"]["equivalent"]["group_sum"]["wall_s"]["same_build"]
+    first.append(second.pop())
+
+
+@pytest.mark.parametrize("lose", [lose_workload, lose_lane, lose_declaration, lose_block, lose_blocks_of_a_run, repeat_block])
+def test_a_damaged_calibration_cannot_pass_the_committed_slowdown(evidence, tmp_path, lose):
+    run, given = evidence / "job" / "controls" / "run" / "run.json", tmp_path / "calibration.json"
+    named = ["--base", "base", "--again", "base-again", "--candidate", "slow", "--calibration", str(given), "--out", str(tmp_path)]
+    calibration = json.loads((evidence / "job" / "calibration.json").read_text())
+
+    def reason_code():
+        given.write_text(json.dumps(calibration))
+        return cli.main(["check", str(run), *named]), json.loads((tmp_path / "verdict.json").read_text())["reason_code"]
+
+    assert reason_code() == (1, "performance_regression")
+    lose(calibration)
+    assert reason_code() == (2, "unreadable_input")
+
+
+@pytest.mark.parametrize("dataset, workloads", [("events-1m", 6), ("events-10k", 6)])
+def test_the_committed_candidate_over_other_data_is_not_judged(evidence, dataset, workloads):
+    calibration, digest = regression.read_calibration(evidence / "job" / "calibration.json")
+    run = other_data(json.loads((evidence / "job" / "check" / "run.json").read_text()), dataset)
+    verdict = regression.check(read(run), "base", "base-again", "candidate", calibration, digest)
+    assert (verdict["verdict"], verdict["reason_code"], verdict["enforced"]) == ("invalid", "incompatible_inputs", 0)
+    assert len(verdict["problems"]) == workloads and all(f"dataset.{dataset} differs" in p["detail"] for p in verdict["problems"])
 
 
 def test_moving_the_same_source_slows_it_as_the_branch_of_677_was_slowed(evidence):

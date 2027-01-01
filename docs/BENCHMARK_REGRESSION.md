@@ -65,9 +65,13 @@ That is with one calibration run of three blocks and no other placement. A check
 has three runs of four blocks, with three pairs of builds in each.
 
 **A metric stays advisory** if there were fewer than three calibration runs, if
-no other placement was measured, or if a calibration run gave no ratio for it. Its
+no other placement was measured, or if any block of the calibration gave no ratio for it. Its
 ratio is shown and never fails the check. If nothing could be calibrated, the verdict is
 `advisory` and not `pass`.
+
+**A calibration states what it covers**: its lanes, its workloads and the digest of the data each one read, apart from
+the limits. `check` refuses one that lacks a workload it states or a block of its evidence, so a damaged calibration cannot turn a
+regression into an advisory. A workload of the run that the calibration never stated is new, and advisory.
 
 The pilot's 3% and 5% ([BENCHMARK_AUTORESEARCH.md](BENCHMARK_AUTORESEARCH.md)) and the 20% once
 suggested for CI are not used anywhere here.
@@ -82,8 +86,8 @@ the calibration it came from. The first row that applies decides, and `problems`
 
 | `reason_code` | Verdict | Exit | Meaning |
 |---|---|---|---|
-| `unreadable_input` | invalid | 2 | A file is missing, damaged or edited, or an option is wrong |
-| `incompatible_inputs` | invalid | 1 | The run differs from the calibration in CPU, system, kernel, suite, dependencies, plan or baseline |
+| `unreadable_input` | invalid | 2 | A file is missing, damaged, edited or incomplete, or an option is wrong |
+| `incompatible_inputs` | invalid | 1 | The run differs from the calibration in CPU, system, kernel, suite, dependencies, plan, baseline or the data of a calibrated workload |
 | `invalid_baseline` | invalid | 1 | The baseline failed or gave a wrong result |
 | `correctness_failure` | fail | 1 | The candidate gave a wrong result |
 | `infra_failure` | fail | 1 | The candidate crashed, timed out or could not be installed |
@@ -121,7 +125,9 @@ python benchmarks/crossver/cli.py check DIR/run.json --base parent --again paren
   --calibration DIR/calibration.json --budget M4-rolling-sum=rolling_sum --out DIR
 ```
 
-The budget then replaces the limit on wall time for that workload. CPU time and memory keep their measured limits.
+The budget then replaces the limit on wall time for that workload. It is held against the ratio of the median times over all trials,
+which is how Deliverable U states it. Everything else, the noise of the baseline included, is the median of the ratios of
+the blocks. The two differ when blocks differ in speed, so the verdict names the one it used and shows both for a budget. CPU time and memory keep their measured limits.
 Only the names in the file are accepted. If the noise is larger than the budget, the answer is `noisy_run`.
 
 Three are left out because they are not a ratio of this kind: exact `quantile` is held to `percentile_cont`, rows that need 256 bits raise an
@@ -194,7 +200,8 @@ Start with `reason_code` in the job summary.
 Measured on 2027-01-01 in an LXC container on an i7-8700K that it shares with others, on four CPUs, with
 `regression_job.py`, which is also what the workflow runs. Of its 1,059 processes, 19 ran beside more than one busy core. The
 files are in [`crossver/results/regression`](../benchmarks/crossver/results/README.md#regression-the-scheduled-check-and-its-controls),
-and `test_crossver_regression.py` makes the limits and verdicts again from them.
+and `test_crossver_regression.py` makes the limits and verdicts again from them. The limits and verdicts were written again from the same raw
+runs when their format changed in review. No number or decision changed.
 
 **Noise.** [The calibration](../benchmarks/crossver/results/regression/job/calibration.md) of `8bf6645` gave 36 limits, from 1.058 to 1.805 with a median
 of 1.213. Peak RSS mostly has the narrowest, and wall and CPU time of the 10,000-row workloads have the widest. So on this machine the check finds
