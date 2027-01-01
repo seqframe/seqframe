@@ -222,7 +222,7 @@ Evidence for #600, measured on 2027-01-01. What it shows is in
 - `case-677`: `857a7f9` against `da9813d` on `pattern_count`, with `857a7f9` aligned to 32 bytes as the other placement.
 
 The raw runs, diagnostics, build records and every verdict are in `evidence.tar.xz`. `test_crossver_regression.py` makes the limits, verdicts and
-reports again from it. Calibrations and verdicts are in version 2 of their formats, made from the raw runs of that day, which are as they were measured.
+reports again from it. Calibrations are in version 3 of their format and verdicts in version 2, made from the raw runs of that day, which are as they were measured.
 
 ```bash
 python benchmarks/crossver/regression_job.py --candidate commit:e9dec2352f6f22a981335aa6863a8d0e08847fb4 --controls --cpus 0,2,5,7 --out OUT

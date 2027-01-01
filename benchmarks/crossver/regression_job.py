@@ -66,6 +66,9 @@ INPUTS = {
     "uncalibrated": Expected(0, "advisory_only"),
 }
 
+# The workloads that the controls are judged on. ``Job.controls`` makes its inputs from these too.
+JUDGED_ON = sorted({pattern.split("/")[1] for expected in (*BUILDS.values(), *INPUTS.values()) for pattern in expected.hits})
+
 
 def deviations(expected: Expected, status: int, verdict: dict[str, Any]) -> list[str]:
     """How a control was judged otherwise than it has to be."""
@@ -104,8 +107,18 @@ class Job:
             raise StepFailed(f"cli.py {arguments[0]} ended with {status}")
         return status
 
+    @property
+    def workloads(self) -> list[str]:
+        """The patterns that select what is measured."""
+        return self.args.workload or self.policy["plan"]["workloads"]
+
+    def require_judgeable(self) -> None:
+        """Refuse controls without the workloads that show them, before the hours of builds and measurements."""
+        if missing := [w for w in JUDGED_ON if not any(fnmatch.fnmatch(w, pattern) for pattern in self.workloads)]:
+            raise StepFailed(f"--controls also needs the workloads {', '.join(missing)}; select them too, or leave out --controls or --workload")
+
     def plan(self, **changed: Any) -> list[str]:
-        plan = {**self.policy["plan"], "workloads": self.args.workload or self.policy["plan"]["workloads"], **changed}
+        plan = {**self.policy["plan"], "workloads": self.workloads, **changed}
         workloads = [text for pattern in plan.pop("workloads") for text in ("--workload", pattern)]
         options = [text for key, value in plan.items() for text in (f"--{key.replace('_', '-')}", str(value))]
         return [*options, *workloads, *(("--cpus", self.args.cpus) if self.args.cpus else ())]
@@ -212,6 +225,8 @@ class Job:
     def run(self) -> int:
         if self.out.exists() and any(self.out.iterdir()):
             raise StepFailed(f"{self.out} is not empty")
+        if self.args.controls:
+            self.require_judgeable()
         self.build()
         calibration = self.calibrate()
         status = self.judge(calibration)
@@ -240,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--candidate", default="commit:HEAD", metavar="KIND:VALUE", help="as for cli.py run (default: commit:HEAD)")
     parser.add_argument("--base", metavar="REV", help="another base than the promoted baseline")
     parser.add_argument("--controls", action="store_true", help="also check builds and inputs with known faults")
-    parser.add_argument("--workload", action="append", metavar="GLOB", help="of the policy's suite (default: the policy's)")
+    parser.add_argument("--workload", action="append", metavar="GLOB", help="of the policy's suite (default: the policy's); --controls needs those it is judged on")
     parser.add_argument("--cpus", help="CPUs measured processes may use, such as 0-3")
     parser.add_argument("--store", type=Path, default=cli.default_store(), help="as for cli.py")
     parser.add_argument("--repo", type=Path, default=cli.REPO, help="as for cli.py")

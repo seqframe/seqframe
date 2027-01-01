@@ -22,11 +22,11 @@ from statistics import median
 from typing import Any
 
 from . import compare, diagnostics
-from .record import LANES, VALID, Run
+from .record import EQUIVALENT, LANES, VALID, Run, wheel_contents
 from .stats import is_positive_number, ratio as ratio_of
 from .subjects import InvalidInput
 
-CALIBRATION_SCHEMA = "seqframe-regression-calibration/2"
+CALIBRATION_SCHEMA = "seqframe-regression-calibration/3"
 VERDICT_SCHEMA = "seqframe-regression-verdict/2"
 POLICY = Path(__file__).with_name("regression_policy.json")
 
@@ -63,22 +63,15 @@ EXIT_UNREADABLE = 2
 # --- Calibration --------------------------------------------------------------
 
 
-def conditions(run: Run) -> dict[str, Any]:
-    """What must be equal for the noise of one run to say something about another."""
-    plan = run["plan"]
-    pin = {f"pinned {name}": value for name, value in plan["pin"].items()}
-    return {**compare.environment(run), "blocks": plan["blocks"], **pin}
+def _unlike(known: dict[str, Any], blocks: int, run: Run, base: str) -> tuple[list[str], dict[str, list[str]]]:
+    """Why the noise measured under ``known`` says nothing about a run, and by metric why not about that one alone.
 
-
-def inputs(run: Run) -> dict[str, dict[str, Any]]:
-    """The data each workload of a run read. ``compare.environment`` leaves it out, and a suite's digest does not cover it."""
-    return {workload: compare.dataset_of(run, workload) for workload in run["plan"]["workloads"]}
-
-
-def _other_data(known: Mapping[str, dict[str, Any]], run: Run) -> list[str]:
-    """Where a run read other data than ``known`` says. A workload that only one of them has is not compared."""
-    read = inputs(run)
-    return [f"{w}: {why}" for w, data in known.items() if w in read for why in compare.differences(data, read[w])]
+    What has to be alike is for ``compare.mismatches`` to say, as for any ratio
+    between two runs. Nothing is added here but the number of blocks, which a
+    limit depends on and a ratio does not.
+    """
+    found = compare.mismatches(known, compare.conditions(run, base))
+    return [*found.all(), *compare.differences({"blocks": blocks}, {"blocks": run["plan"]["blocks"]})], found.withheld
 
 
 def _require_one_wheel(run: Run, base: str, again: str) -> None:
@@ -106,16 +99,19 @@ def limit_of(ratios: Iterable[float]) -> float:
     return math.exp(RULE["power"] * max(abs(math.log(r)) for r in ratios))
 
 
-def _cell(ratios: dict[str, list[list[float]]], runs: int, blocks: int) -> dict[str, Any]:
+def _cell(ratios: dict[str, list[list[float]]], runs: int, blocks: int, withheld: list[str] | None) -> dict[str, Any]:
     """The evidence for one metric and the limit that follows from it, or why there is none.
 
     ``ratios`` has the ratio of every block of every run. A run whose builds
     may not be compared has none. The count of those that are there is in the
     reason, so that evidence lost later does not agree with its cell.
+    ``withheld`` is why the runs may not be compared on this metric.
     """
     why = None
     evidence = [found for values in ratios.values() for found in values]
-    if (have := sum(map(len, evidence))) != (expected := blocks * len(evidence)):
+    if withheld:
+        why = f"the calibration runs are not alike: {'; '.join(withheld)}"
+    elif (have := sum(map(len, evidence))) != (expected := blocks * len(evidence)):
         why = f"only {have} of {expected} calibration blocks have a ratio"
     elif runs < RULE["min_runs"]:
         why = f"{runs} calibration runs, and a limit needs {RULE['min_runs']}"
@@ -134,17 +130,19 @@ def calibrate(runs: Sequence[Run], base: str, again: str, placed: Sequence[str])
     if not runs or len({run.sha256 for run in runs}) != len(runs):
         raise InvalidInput("give calibration runs, each one once")
     first = runs[0]
+    plan, known = first["plan"], compare.conditions(first, base)
     wheels = {label: first.subject(label)["wheel_sha256"] for label in (base, again, *placed)}
+    withheld: dict[str, list[str]] = {}
     for run in runs:
         _require_one_wheel(run, base, again)
-        if differing := compare.differences(conditions(first), conditions(run)):
+        differing, not_these = _unlike(known, plan["blocks"], run, base)
+        if differing:
             raise InvalidInput(f"the calibration runs are not alike: {'; '.join(differing)}")
-        if {label: run.subject(label)["wheel_sha256"] for label in wheels} != wheels:
+        withheld = {**not_these, **withheld}
+        if not all(compare.is_same_build(first.subject(label), run.subject(label)) for label in wheels):
             raise InvalidInput("the calibration runs measured different builds")
-        if [run["plan"][k] for k in ("lanes", "workloads")] != [first["plan"][k] for k in ("lanes", "workloads")]:
+        if [run["plan"][k] for k in ("lanes", "workloads")] != [plan[k] for k in ("lanes", "workloads")]:
             raise InvalidInput("the calibration runs measured different workloads")
-        if differing := _other_data(inputs(first), run):
-            raise InvalidInput(f"the calibration runs read different data: {'; '.join(differing)}")
     if clash := {wheels[base]} & {wheels[label] for label in placed}:
         raise InvalidInput(f"the wheel {clash.pop()} is the base's, so it has no placement of its own")
     rows = {label: [_cells(compare.compare(run, base, run, label)) for run in runs] for label in (again, *placed)}
@@ -158,20 +156,20 @@ def calibrate(runs: Sequence[Run], base: str, again: str, placed: Sequence[str])
             for label, found in rows.items()
         }
         evidence = {"same_build": ratios[again], "placed": [r for label in placed for r in ratios[label]]}
-        return _cell(evidence, len(runs), plan["blocks"])
+        return _cell(evidence, len(runs), plan["blocks"], withheld.get(metric))
 
-    plan = first["plan"]
     lanes = [lane for lane in LANES if lane in plan["lanes"]]
     return {
         "schema": CALIBRATION_SCHEMA,
         "rule": dict(RULE),
-        "base": compare.identity(first.subject(base)),
+        "base": {**compare.identity(first.subject(base)), **wheel_contents(first.subject(base))},
         "placed": [{"label": label, "wheel_sha256": wheels[label]} for label in placed],
         "runs": [run.sha256 for run in runs],
-        "conditions": conditions(first),
-        # What was calibrated, stated apart from the cells so that a lost one is noticed.
-        "lanes": lanes,
-        "inputs": inputs(first),
+        "blocks": plan["blocks"],
+        # Also says which lanes and workloads were calibrated, apart from the cells, so that a lost one is noticed.
+        "conditions": known,
+        # The metrics on which the runs may not be compared with each other, and why.
+        "withheld": withheld,
         "cells": {lane: {w: {m: cell((lane, w), m) for m in METRICS} for w in plan["workloads"]} for lane in lanes},
     }
 
@@ -184,17 +182,19 @@ def read_calibration(path: Path) -> tuple[dict[str, Any], str]:
         if calibration["schema"] != CALIBRATION_SCHEMA or calibration["rule"] != RULE:
             raise InvalidInput(f"{path} is not a calibration by this version's rule; calibrate again")
         runs, placed = len(calibration["runs"]), len(calibration["placed"])
+        wheel_contents(calibration["base"])  # Which has to be there.
         if not isinstance(calibration["base"]["wheel_sha256"], str) or not calibration["cells"] or runs < 1:
             raise ValueError("base, cells or runs")
         if len(set(calibration["runs"])) != runs:
             raise ValueError("runs")
-        blocks = calibration["conditions"]["blocks"]
+        blocks, known, withheld = (calibration[name] for name in ("blocks", "conditions", "withheld"))
         if type(blocks) is not int or blocks < 1:
+            raise ValueError("blocks")
+        if not compare.are_conditions(known) or known["run"] != calibration["runs"][0]:
             raise ValueError("conditions")
-        read = calibration["inputs"]
-        if not read or not all(data and all(isinstance(digest, str) for digest in data.values()) for data in read.values()):
-            raise ValueError("inputs")
-        declared = {(lane, workload) for lane in calibration["lanes"] for workload in read}
+        if not all(metric in METRICS and why and all(isinstance(w, str) for w in why) for metric, why in withheld.items()):
+            raise ValueError("withheld")
+        declared = {(lane, workload) for lane in known["lanes"] for workload in known["workloads"]}
         found = {(lane, workload) for lane, workloads in calibration["cells"].items() for workload in workloads}
         if differing := sorted(declared ^ found):
             raise InvalidInput(f"{path} does not hold the cells it declares: {', '.join(map('/'.join, differing))}")
@@ -202,15 +202,17 @@ def read_calibration(path: Path) -> tuple[dict[str, Any], str]:
             for workload, cells in workloads.items():
                 if lane not in LANES or set(cells) != set(METRICS):
                     raise ValueError(f"{lane}/{workload}")
-                for cell in cells.values():
+                for metric, cell in cells.items():
                     ratios = {kind: cell[kind] for kind in ("same_build", "placed")}
                     whole = [len(values) for values in ratios.values()] == [runs, runs * placed]
                     evidence = [block_ratios for values in ratios.values() for block_ratios in values]
                     whole = whole and all(len(block_ratios) <= blocks for block_ratios in evidence)
                     if not whole or not all(is_positive_number(r) for block_ratios in evidence for r in block_ratios):
                         raise ValueError(f"{lane}/{workload}")
-                    if cell != _cell(ratios, runs, blocks):
+                    if cell != _cell(ratios, runs, blocks, withheld.get(metric)):
                         raise InvalidInput(f"{path}: the limits of {lane}/{workload} are not what its ratios give")
+                    if cell["limit"] is not None and not (known["measured"] and known["interpreter"]):
+                        raise InvalidInput(f"{path} has limits, but not the interpreter they were measured with")
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise InvalidInput(f"{path} is not a readable calibration: {error!r}") from error
     return calibration, hashlib.sha256(data).hexdigest()
@@ -328,8 +330,8 @@ def check(
         "budgets": {name: {"workloads": pattern, **approved[name]} for name, pattern in budgets.items()},
         "plans": None,
     }
-    differing = compare.differences(calibration["conditions"], conditions(run)) + _other_data(calibration["inputs"], run)
-    if calibration["base"]["wheel_sha256"] != subjects["base"]["wheel_sha256"]:
+    differing, withheld = _unlike(calibration["conditions"], calibration["blocks"], run, base)
+    if not compare.is_same_build(calibration["base"], run.subject(base)):
         differing.append("the calibration is of another build than the base")
     if differing:
         # Its limits say nothing about this run, so no cell is judged by them.
@@ -364,8 +366,13 @@ def check(
             paired = _ratio_of(row, metric)
             ratio = ratio_of(*(row[side]["metrics"][metric]["median"] for side in ("candidate", "base"))) if budget else paired
             against_itself = _ratio_of(noise[where], metric)
-            state, why = _judge(ratio, against_itself, blocks, known[metric], budget)
-            enforced += state != "advisory"
+            limit = known[metric]["limit"]
+            if metric in withheld and limit is not None:
+                # The limit is of other conditions, so it is not applied. The other metrics keep theirs.
+                state, why, limit = "incompatible_inputs", "; ".join(withheld[metric]), None
+            else:
+                state, why = _judge(ratio, against_itself, blocks, known[metric], budget)
+                enforced += state != "advisory"
             if state in REASONS:
                 problem(state, where, why, metric)
             cells.append(
@@ -378,7 +385,7 @@ def check(
                     "ratio": ratio,
                     "statistic": OF_MEDIANS if budget else PAIRED,
                     "paired_ratio": paired,
-                    "limit": budget[1] if budget and known[metric]["limit"] is not None else known[metric]["limit"],
+                    "limit": budget[1] if budget and limit is not None else limit,
                     "base_against_itself": against_itself,
                     "blocks": [min(blocks), max(blocks)] if blocks else None,
                 }
@@ -414,13 +421,15 @@ def _span(values: list[list[float]]) -> str:
 
 
 def render_calibration(calibration: dict[str, Any]) -> str:
-    c, base = calibration["conditions"], calibration["base"]
+    known, base = calibration["conditions"], calibration["base"]
+    c, pinned = known["environment"], known["lanes"].get(EQUIVALENT)
+    partitions = f"{pinned['pinned target_partitions']} partitions" if pinned else "each build's own number of partitions"
     lines = [
         f"# Noise of `{base['label']}` over {len(calibration['runs'])} runs",
         "",
         f"- Build: commit `{base['commit'] or 'not recorded'}`, wheel `{base['wheel_sha256'][:16]}`",
         f"- Runner: {c['host.cpu_model']}, CPUs {c['host.usable_cpus']}, {c['host.os']}, {c['host.kernel']}",
-        f"- Plan: {c['suite'][0]} v{c['suite'][1]}, {c['blocks']} blocks of {c['trials']} trials, {c['pinned target_partitions']} partitions",
+        f"- Plan: {c['suite'][0]} v{c['suite'][1]}, {calibration['blocks']} blocks of {c['trials']} trials, {partitions}",
         f"- Builds of the same source with another code placement: {len(calibration['placed'])}",
         "",
         "The spans are those of the ratios to the base in single blocks. A limit follows from the largest deviation in its row,",

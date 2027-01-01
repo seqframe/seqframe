@@ -24,7 +24,7 @@ BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
 if str(BENCHMARKS) not in sys.path:
     sys.path.insert(0, str(BENCHMARKS))
 
-from crossver import cli, diagnostics, faults, record, regression, regression_job, subjects
+from crossver import cli, compare, diagnostics, faults, record, regression, regression_job, subjects
 
 from .test_ci_concurrency import Expression, top_level_block
 from .test_ci_rust_cache import workflow_steps
@@ -145,7 +145,7 @@ def other_data(run, dataset=None):
 def test_runs_over_other_data_are_no_calibration(make):
     runs = [make(started=i) for i in range(3)]
     other_data(runs[2])
-    with pytest.raises(subjects.InvalidInput, match=r"read different data: w: dataset\.\w+ differs"):
+    with pytest.raises(subjects.InvalidInput, match=r"not alike: w: dataset\.\w+ differs"):
         regression.calibrate([read(r) for r in runs], "base", "again", ["placed"])
 
 
@@ -229,8 +229,12 @@ def test_a_calibrated_workload_cannot_go_missing(make):
 
 def test_a_calibrated_metric_cannot_go_missing(make):
     run = make()
-    run["host"]["storage"]["store"] = {"filesystem": None, "block_bytes": None}  # Then a run gives no peak RSS ratio.
-    assert check(run, calibrated(make))["reason_code"] == "missing_metrics"
+    for o in run["observations"]:
+        if o["subject"] == "new":
+            o["samples"]["cpu_s"] = [0] * 2  # Too short for the clock, so there is no ratio to it.
+    verdict = check(run, calibrated(make))
+    assert verdict["reason_code"] == "missing_metrics"
+    assert [p["where"] for p in verdict["problems"]] == ["equivalent/w/cpu_s"]
 
 
 @pytest.mark.parametrize(
@@ -252,6 +256,108 @@ def test_limits_of_another_environment_judge_nothing(make, change, why):
     assert (verdict["verdict"], verdict["reason_code"]) == ("invalid", "incompatible_inputs")
     assert verdict["cells"] == [] and why in verdict["problems"][0]["detail"]
     assert regression.exit_status(verdict) == 1
+
+
+def leaves(value, path=()):
+    """The place of every single value in a record."""
+    if not isinstance(value, (dict, list)):
+        return [path]
+    return [leaf for name, inner in (value.items() if isinstance(value, dict) else enumerate(value)) for leaf in leaves(inner, (*path, name))]
+
+
+def changed_at(run, path, unknown):
+    """The run with another value at a place, or none there, or ``None`` if that is no run. Every subject changes alike."""
+    run = copy.deepcopy(run)
+    parents = [run["subjects"][label] for label in run["subjects"]] if path[0] == "subjects" else [run]
+    *way, name = path[2:] if path[0] == "subjects" else path
+    for parent in parents:
+        for step in way:
+            parent = parent[step]
+        value = parent[name]
+        parent[name] = (
+            None if unknown or value is None
+            else not value if isinstance(value, bool)
+            else value + 1 if isinstance(value, (int, float))
+            else "9" * len(value) if set(value) <= set("0123456789abcdef") and len(value) in (40, 64)
+            else f"{value}x"
+        )  # fmt: skip
+    try:
+        return read(run)
+    except record.IncompatibleRun:
+        return None
+
+
+def test_limits_hold_between_the_runs_that_a_comparison_accepts_and_no_others(make):
+    """Every value a run records, changed: where ``compare`` gives two runs no ratio, neither command uses a limit.
+
+    So whatever a comparison comes to require, the calibration requires too, and no list here says what that is.
+    """
+    first, second, third, run = (make(started=i, again=1.02, placed=1.05) for i in range(4))
+    base, calibration = read(first), calibrated(make)
+    refused, without_peak = set(), set()
+    places = [p for name in first if name != "observations" for p in leaves(first[name], (name,)) if name != "subjects" or p[1] == "base"]
+    for path in places:
+        for unknown in (False, True):
+            changed = changed_at(run, path, unknown)
+            if changed is None:
+                continue
+            try:
+                [row] = compare.compare(base, "base", changed, "base")["lanes"]["equivalent"]
+            except record.IncompatibleRun as error:  # One wheel with two contents.
+                with pytest.raises(record.IncompatibleRun, match=str(error)[:40]):
+                    regression.check(changed, "base", "again", "new", calibration, "f" * 64)
+                with pytest.raises(record.IncompatibleRun, match=str(error)[:40]):
+                    regression.calibrate([read(first), changed, read(second)], "base", "again", ["placed"])
+                continue
+            if row["ratios"] is not None and row["ratios"]["peak_rss_bytes"] is not None:
+                continue
+            verdict = regression.check(changed, "base", "again", "new", calibration, "f" * 64)
+            if row["status"] == compare.INVALID_RECORD:  # Not another environment: the record contradicts itself.
+                assert verdict["verdict"] in ("invalid", "fail"), path
+                continue
+            assert (verdict["verdict"], verdict["reason_code"]) == ("invalid", "incompatible_inputs"), path
+            mixed = [read(r) for r in (second, third)]
+            if row["ratios"] is None:
+                refused.add(path)
+                assert verdict["enforced"] == 0 and verdict["cells"] == [], path
+                for runs in ([*mixed, changed], [changed, *mixed]):
+                    with pytest.raises(subjects.InvalidInput, match="not alike"):
+                        regression.calibrate(runs, "base", "again", ["placed"])
+            else:
+                without_peak.add(path)
+                assert states(verdict) == {"wall_s": "ok", "cpu_s": "ok", "peak_rss_bytes": "incompatible_inputs"}, path
+                for runs in ([*mixed, changed], [changed, *mixed]):
+                    cells = regression.calibrate(runs, "base", "again", ["placed"])["cells"]["equivalent"]["w"]
+                    assert [cells[m]["limit"] is None for m in regression.METRICS] == [False, False, True], path
+                    assert "not alike: no peak RSS ratio: store" in cells["peak_rss_bytes"]["why"]
+    names = {path[2:] if path[0] == "subjects" else path for path in refused}
+    interpreter = [("interpreter", "python"), ("interpreter", "implementation"), *(p for p in names if p[:2] == ("interpreter", "dependencies"))]
+    assert len(interpreter) > 2 and names >= {*interpreter, ("host", "kernel"), ("host", "cpu_model"), ("requirements_sha256",), ("plan", "trials")}
+    assert without_peak == {("host", "storage", "store", name) for name in ("filesystem", "block_bytes")}
+
+
+def test_a_peak_measured_on_an_unknown_store_is_advisory_and_the_timings_are_not(make):
+    """The libraries can be on two filesystems, and a run from before storage was recorded knows none."""
+    def unknown(run):
+        run["host"]["storage"]["store"] = {"filesystem": None, "block_bytes": None}
+        return run
+
+    runs = [read(unknown(make(started=i, again=1.02, placed=1.05))) for i in range(3)]
+    calibration = regression.calibrate(runs, "base", "again", ["placed"])
+    for run in (make(), unknown(make())):
+        verdict = check(run, calibration)
+        assert (verdict["reason_code"], verdict["enforced"], states(verdict)["peak_rss_bytes"]) == ("no_regression", 2, "advisory")
+
+
+def test_a_base_that_never_answered_is_an_invalid_baseline(make):
+    """It has no interpreter to compare, and that is not what is wrong with the run."""
+    run = make()
+    for o in run["observations"]:
+        if o["subject"] in ("base", "again"):
+            settle(o, status="execution_failure", reason="died")
+    for label in ("base", "again"):
+        del run["subjects"][label]["interpreter"]
+    assert check(run, calibrated(make))["reason_code"] == "invalid_baseline"
 
 
 def test_limits_of_other_data_judge_nothing(make):
@@ -389,6 +495,22 @@ def test_no_earlier_success_outlives_an_input_that_cannot_be_read(files, spoil):
     assert "unreadable_input" in (files["out"] / "verdict.md").read_text()
 
 
+def test_a_calibration_that_lost_a_condition_enforces_no_limit_that_needs_it(files):
+    whole = json.loads(files["calibration"].read_text())
+    places = [path for path in leaves(whole["conditions"]) if path[0] != "dataset_cache"]
+    assert len(places) > 20
+    for *way, name in places:
+        calibration = copy.deepcopy(whole)
+        parent = calibration["conditions"]
+        for step in way:
+            parent = parent[step]
+        parent[name] = None
+        files["calibration"].write_text(json.dumps(calibration))
+        assert run_check(files) != 0, (*way, name)
+        problems = json.loads((files["out"] / "verdict.json").read_text())["problems"]
+        assert {p["reason_code"] for p in problems} <= {"incompatible_inputs", "unreadable_input"} and problems
+
+
 def test_bad_options_leave_no_success_either(files):
     assert run_check(files) == 0
     for more in (["--budget", "20%=w"], ["--budget", "M5-integers"], ["--diagnostics", str(files["run"])]):
@@ -480,6 +602,47 @@ def test_a_control_that_is_judged_otherwise_is_noticed():
     for rows in ([], [("filter_project", "plan_changed"), ("sort_tail", "plan_changed")]):
         plans = [{"workload": w, "status": s} for w, s in rows]
         assert regression_job.deviations(plan, 0, {"reason_code": "no_regression", "problems": [], "plans": plans})
+
+
+@pytest.fixture
+def job(tmp_path, monkeypatch, capsys):
+    """Run the job up to its first build, which is where hours of work would start."""
+
+    def build(*args):
+        raise subjects.InvalidInput("the builds have started")
+
+    monkeypatch.setattr(subjects, "resolve_commit", build)
+
+    def run(*options):
+        status = regression_job.main(["--out", str(tmp_path / "out"), "--store", str(tmp_path / "store"), *options])
+        assert not (tmp_path / "out").exists()
+        return status, capsys.readouterr().err
+
+    return run
+
+
+@pytest.mark.parametrize(
+    "workloads, missing",
+    [(["pattern_count"], regression_job.JUDGED_ON), (["group_sum*", "window_lag*", "filter_project"], ["filter_project_10k"])],
+    ids=["none", "all-but-one"],
+)
+def test_controls_without_their_workloads_are_refused_before_the_builds(job, workloads, missing):
+    status, said = job("--controls", *(text for w in workloads for text in ("--workload", w)))
+    assert status == 2 and "the builds have started" not in said
+    assert f"--controls also needs the workloads {', '.join(missing)};" in said
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--controls"],
+        ["--workload", "pattern_count"],
+        ["--controls", "--workload", "group_sum*", "--workload", "window_lag*", "--workload", "filter_project*"],
+    ],
+    ids=["all-workloads", "no-controls", "enough"],
+)
+def test_other_selections_of_workloads_are_taken(job, options):
+    assert job(*options) == (2, "error: the builds have started\n")
 
 
 # --- The builds with another placement ----------------------------------------
@@ -602,11 +765,15 @@ def lose_workload(calibration):
 
 
 def lose_lane(calibration):
-    calibration["lanes"].append("defaults")
+    calibration["conditions"]["lanes"]["defaults"] = {}
 
 
 def lose_declaration(calibration):
-    del calibration["inputs"]["group_sum"]
+    del calibration["conditions"]["workloads"]["group_sum"]
+
+
+def lose_interpreter(calibration):
+    calibration["conditions"]["interpreter"] = None
 
 
 def lose_block(calibration):
@@ -624,7 +791,7 @@ def repeat_block(calibration):
     first.append(second.pop())
 
 
-@pytest.mark.parametrize("lose", [lose_workload, lose_lane, lose_declaration, lose_block, lose_blocks_of_a_run, repeat_block])
+@pytest.mark.parametrize("lose", [lose_workload, lose_lane, lose_declaration, lose_interpreter, lose_block, lose_blocks_of_a_run, repeat_block])
 def test_a_damaged_calibration_cannot_pass_the_committed_slowdown(evidence, tmp_path, lose):
     run, given = evidence / "job" / "controls" / "run" / "run.json", tmp_path / "calibration.json"
     named = ["--base", "base", "--again", "base-again", "--candidate", "slow", "--calibration", str(given), "--out", str(tmp_path)]
@@ -646,6 +813,37 @@ def test_the_committed_candidate_over_other_data_is_not_judged(evidence, dataset
     verdict = regression.check(read(run), "base", "base-again", "candidate", calibration, digest)
     assert (verdict["verdict"], verdict["reason_code"], verdict["enforced"]) == ("invalid", "incompatible_inputs", 0)
     assert len(verdict["problems"]) == workloads and all(f"dataset.{dataset} differs" in p["detail"] for p in verdict["problems"])
+
+
+def other_python(run):
+    for subject in run["subjects"].values():
+        subject["interpreter"]["python"] = "3.13.99"
+
+
+def other_store(run):
+    run["host"]["storage"]["store"] = {"filesystem": "ext4", "block_bytes": 4096}
+
+
+def test_the_committed_candidate_on_another_python_or_store_does_not_pass(evidence):
+    calibration, digest = regression.read_calibration(evidence / "job" / "calibration.json")
+    for change, judged, where in ((other_python, 0, {None}), (other_store, 24, {"peak_rss_bytes"})):
+        run = json.loads((evidence / "job" / "check" / "run.json").read_text())
+        change(run)
+        verdict = regression.check(read(run), "base", "base-again", "candidate", calibration, digest)
+        assert (verdict["verdict"], verdict["reason_code"], verdict["enforced"]) == ("invalid", "incompatible_inputs", judged)
+        assert {p["where"] and p["where"].split("/")[2] for p in verdict["problems"]} == where
+
+
+def test_the_committed_calibration_runs_cannot_be_mixed_with_those_of_another_python_or_store(evidence):
+    def calibrate(change):
+        runs = [json.loads((evidence / "job" / f"calibration-{i}" / "run.json").read_text()) for i in (1, 2, 3)]
+        change(runs[1])
+        return regression.calibrate([read(r) for r in runs], "base", "base-again", ["placed-32", "placed-64"])
+
+    with pytest.raises(subjects.InvalidInput, match="interpreter.python differs"):
+        calibrate(other_python)
+    cells = [cell for w in calibrate(other_store)["cells"]["equivalent"].values() for cell in w.items()]
+    assert len(cells) == 36 and all((cell["limit"] is None) == (metric == "peak_rss_bytes") for metric, cell in cells)
 
 
 def test_moving_the_same_source_slows_it_as_the_branch_of_677_was_slowed(evidence):

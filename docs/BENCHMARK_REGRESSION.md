@@ -14,6 +14,9 @@ gh workflow run benchmark-regression.yml -f candidate=REV     # on GitHub
 python benchmarks/crossver/regression_job.py --candidate commit:REV --controls --cpus 0,2,5,7 --out DIR   # the same here
 ```
 
+`--workload GLOB` measures less. The controls are judged on `filter_project`, `group_sum` and `window_lag` at both sizes, so
+`--controls` with a selection that lacks one of them ends with exit status 2 before anything is built.
+
 It needs what the cross-version benchmarks need: git, uv, Python 3.13 or later
 and cargo.
 
@@ -69,7 +72,14 @@ no other placement was measured, or if any block of the calibration gave no rati
 ratio is shown and never fails the check. If nothing could be calibrated, the verdict is
 `advisory` and not `pass`.
 
-**A calibration states what it covers**: its lanes, its workloads and the digest of the data each one read, apart from
+**Limits are used only between runs that could be compared.** What two runs must have in common is decided in one place,
+`mismatches` in `compare.py`, for [`cli.py compare`](BENCHMARK_CROSS_VERSION.md), `calibrate` and `check` alike: the suite, the locked dependencies, the
+machine, the Python and packages the builds were measured with, the engine layout and the data of each workload. `calibrate` refuses runs that differ in any of it,
+and `check` judges nothing by limits from another environment. Both also need the same number of blocks. [Another store](BENCHMARK_CROSS_VERSION.md#peak-rss-and-storage), or one that is not
+known, moves the peak RSS alone. Calibration runs that differ in it give no limit for the peak RSS. A checked run that differs in it is `incompatible_inputs` for
+each calibrated peak RSS, and its timings are still judged.
+
+**A calibration states what it covers**: those conditions, with its lanes and workloads, apart from
 the limits. `check` refuses one that lacks a workload it states or a block of its evidence, so a damaged calibration cannot turn a
 regression into an advisory. A workload of the run that the calibration never stated is new, and advisory.
 
@@ -78,7 +88,7 @@ suggested for CI are not used anywhere here.
 
 ## The verdict
 
-A metric regressed if its ratio is beyond the limit **and** every block is slower or larger than
+A metric regressed if its ratio, the median over the blocks, is beyond the limit **and** every block is slower or larger than
 the baseline's. A candidate that is merely no faster passes.
 
 `verdict.json` and `verdict.md` hold the decision, every ratio with its limit, and the digests of the run and
@@ -87,14 +97,14 @@ the calibration it came from. The first row that applies decides, and `problems`
 | `reason_code` | Verdict | Exit | Meaning |
 |---|---|---|---|
 | `unreadable_input` | invalid | 2 | A file is missing, damaged, edited or incomplete, or an option is wrong |
-| `incompatible_inputs` | invalid | 1 | The run differs from the calibration in CPU, system, kernel, suite, dependencies, plan, baseline or the data of a calibrated workload |
+| `incompatible_inputs` | invalid | 1 | The run [could not be compared](#how-a-limit-is-measured) with those of the calibration, or has another baseline. `problems` says what differs and, if it is the store, that only the peak RSS was not judged |
 | `invalid_baseline` | invalid | 1 | The baseline failed or gave a wrong result |
 | `correctness_failure` | fail | 1 | The candidate gave a wrong result |
 | `infra_failure` | fail | 1 | The candidate crashed, timed out or could not be installed |
 | `missing_workloads` | fail | 1 | A calibrated workload was not measured |
 | `unvalidated_workload` | fail | 1 | The candidate no longer answers a calibrated workload's question, or its record is incomplete |
 | `missing_metrics` | fail | 1 | A calibrated metric has no ratio |
-| `performance_regression` | fail | 1 | Beyond the limit in every block |
+| `performance_regression` | fail | 1 | The median of the block ratios is beyond the limit, and every block is above 1. A single block may be within the limit |
 | `budget_exceeded` | fail | 1 | Beyond an [approved budget](#approved-budgets) |
 | `noisy_run` | invalid | 1 | The baseline is beyond its own limit, the blocks disagree, or the noise is larger than a budget |
 | `advisory_only` | advisory | 0 | Nothing is calibrated |
@@ -179,7 +189,8 @@ Start with `reason_code` in the job summary.
 1. **The summary says not to use the verdict.** A control was not judged as it should be, so the check could not have been trusted to notice a fault either.
    Look at that control first. `clean` with `noisy_run` means a busy machine: run it again.
 2. **`unreadable_input`, or no verdict.** A step before the check failed. Read its log; nothing was decided.
-3. **`incompatible_inputs`.** `problems` names what differs. Calibrate again on this machine.
+3. **`incompatible_inputs`.** `problems` names what differs. Calibrate again on this machine, with this Python and this store. The reason comes before all others, so look in `problems`
+   for a wrong result or a regression too.
 4. **`correctness_failure` or `infra_failure`.** Stop looking at timings. Find out why the result is wrong, and treat a silent wrong
    result as a [release blocker](reference/limitations.md) (#321).
 5. **`invalid_baseline`, `unvalidated_workload`.** Did an API change on purpose? Then the suite needs an adapter or a new contract, and perhaps the baseline

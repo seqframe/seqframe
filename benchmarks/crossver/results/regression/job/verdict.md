@@ -4,7 +4,7 @@ No calibrated metric is beyond its limit.
 
 - Base `base`: commit `8bf664543477d4d71a5a36ee6b3bcbd33c76381f`, wheel `b0e58e9c0481e588`
 - Candidate `candidate`: commit `e9dec2352f6f22a981335aa6863a8d0e08847fb4`, wheel `af4620e617fb76ff`
-- Run `37c686f3d2bea096`, calibration `b49c661a63a2077b`
+- Run `37c686f3d2bea096`, calibration `8440edbcb087e0d3`
 - 36 metrics enforced. The others are advisory.
 
 A ratio is the median of the block ratios, unless its row says otherwise.
