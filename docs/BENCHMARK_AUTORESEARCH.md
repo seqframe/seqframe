@@ -135,8 +135,9 @@ or p95" until this change. The rule is conservative: a change that only trims
 the tail, or only the typical run, is not a win.
 
 The gate is a tool for one person or agent judging one change. It is not a CI
-check, and nothing runs it on PRs; a regression gate in CI is #158's open
-question.
+check, and nothing runs it on PRs. CI's scheduled regression check (#600) is a
+command of its own on the cross-version harness, with measured limits instead of
+the bars below: [BENCHMARK_REGRESSION.md](BENCHMARK_REGRESSION.md).
 
 ## Thresholds and their limits
 

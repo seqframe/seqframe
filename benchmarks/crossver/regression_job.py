@@ -1,0 +1,256 @@
+"""The scheduled regression check (#600), the same on a runner and by hand.
+
+    python benchmarks/crossver/regression_job.py --out DIR [--candidate commit:REV] [--controls] [--cpus 0-3]
+
+On one machine and in one go it builds the promoted baseline, the same source
+with other code placements, and the candidate; measures the noise; checks the
+candidate; and with ``--controls`` shows that the check notices builds with a
+known fault. ``regression_policy.json`` holds the baseline and the plan.
+Everything it read and decided is in DIR, which must be new.
+
+Exit status: that of ``cli.py check``, and 2 as well when a step could not run or
+a control was not judged as it should be, since the verdict is then worth nothing.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import shutil
+import sys
+from pathlib import Path
+from typing import Any, NamedTuple
+
+if __package__ in (None, ""):
+    here = str(Path(__file__).resolve().parent)
+    sys.path[:] = [entry for entry in sys.path if entry != here]
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from crossver import cli, faults, output, regression, subjects
+else:
+    from . import cli, faults, output, regression, subjects
+
+BASE, AGAIN, CANDIDATE = "base", "base-again", "candidate"
+
+
+class StepFailed(Exception):
+    """A step that the verdict depends on did not do its work."""
+
+
+class Expected(NamedTuple):
+    """What a control has to give. ``hits`` are the cells the verdict must name, and no other may regress."""
+
+    exit: int
+    reason_code: str
+    hits: tuple[str, ...] = ()
+    plans: str | None = None  # The workloads whose plans differ, and no others.
+
+
+# Controls that are builds. Each is checked as a candidate in one run with the base.
+BUILDS = {
+    "clean": Expected(0, "no_regression"),
+    "slow": Expected(1, "performance_regression", ("*/group_sum/wall_s", "*/group_sum/cpu_s", "*/group_sum_10k/wall_s")),
+    "memory": Expected(1, "performance_regression", ("*/window_lag/peak_rss_bytes", "*/window_lag_10k/peak_rss_bytes")),
+    "plan": Expected(0, "no_regression", plans="filter_project*"),
+    "wrong": Expected(1, "correctness_failure", ("*/filter_project", "*/filter_project_10k")),
+    "dependencies": Expected(1, "infra_failure", ("*/filter_project",)),
+}
+# Controls that are inputs, made from the run and the calibration of the others.
+INPUTS = {
+    "missing-run": Expected(2, regression.UNREADABLE),
+    "truncated-run": Expected(2, regression.UNREADABLE),
+    "edited-calibration": Expected(2, regression.UNREADABLE),
+    "incomplete-run": Expected(1, "unvalidated_workload", ("*/group_sum",)),
+    "incompatible-run": Expected(1, "incompatible_inputs"),
+    # The slow build again, where the noise is not known well enough.
+    "uncalibrated": Expected(0, "advisory_only"),
+}
+
+
+def deviations(expected: Expected, status: int, verdict: dict[str, Any]) -> list[str]:
+    """How a control was judged otherwise than it has to be."""
+    found = []
+    if (status, verdict["reason_code"]) != (expected.exit, expected.reason_code):
+        found.append(f"exit {status} with {verdict['reason_code']}")
+    places = [p["where"] for p in verdict["problems"] if p["reason_code"] == expected.reason_code and p["where"]]
+    found += [f"{pattern} is not named" for pattern in expected.hits if not fnmatch.filter(places, pattern)]
+    if expected.reason_code == "performance_regression":
+        stems = tuple({pattern.split("/")[1].removesuffix("_10k") for pattern in expected.hits})
+        metrics = {pattern.split("/")[2] for pattern in expected.hits}
+        found += [
+            f"{place} regressed too"
+            for place in places
+            if not (place.split("/")[1].startswith(stems) and place.split("/")[2] in metrics)
+        ]
+    if expected.plans:
+        changed = [row["workload"] for row in verdict["plans"] if row["status"] == "plan_changed"]
+        if not changed or fnmatch.filter(changed, expected.plans) != changed:
+            found.append(f"the plans that differ are those of {changed}")
+    return found
+
+
+class Job:
+    def __init__(self, args: argparse.Namespace) -> None:
+        self.args, self.out = args, args.out.expanduser()
+        self.policy = regression.read_policy()
+        self.store = subjects.Store(args.store)
+        self.placed: dict[str, str] = {}
+
+    def command(self, *arguments: str | Path, allowed: tuple[int, ...] = (0,)) -> int:
+        command = ["--store", str(self.store.root), "--repo", str(self.args.repo), *map(str, arguments)]
+        cli.log(f"+ cli.py {' '.join(command[4:])}")
+        status = cli.main(command)
+        if status not in allowed:
+            raise StepFailed(f"cli.py {arguments[0]} ended with {status}")
+        return status
+
+    def plan(self, **changed: Any) -> list[str]:
+        plan = {**self.policy["plan"], "workloads": self.args.workload or self.policy["plan"]["workloads"], **changed}
+        workloads = [text for pattern in plan.pop("workloads") for text in ("--workload", pattern)]
+        options = [text for key, value in plan.items() for text in (f"--{key.replace('_', '-')}", str(value))]
+        return [*options, *workloads, *(("--cpus", self.args.cpus) if self.args.cpus else ())]
+
+    def measure(self, name: str, labelled: dict[str, str], **changed: Any) -> Path:
+        given = [text for label, subject in labelled.items() for text in ("--subject", f"{label}={subject}")]
+        self.command("run", *self.plan(**changed), *given, "--out", self.out / name)
+        return self.out / name / "run.json"
+
+    def check(self, run: Path, candidate: str, calibration: Path, out: Path, *more: str | Path) -> tuple[int, dict[str, Any]]:
+        labels = ("--base", BASE, "--again", AGAIN, "--candidate", candidate)
+        status = self.command("check", run, *labels, "--calibration", calibration, "--out", out, *more, allowed=(0, 1, 2))
+        return status, json.loads((out / "verdict.json").read_text())
+
+    # --- The steps ---
+
+    def build(self) -> None:
+        """Build everything before anything is measured, and keep what each wheel was built from."""
+        commit = self.args.base or self.policy["baselines"][-1]["commit"]
+        resolved = subjects.resolve_commit(self.args.repo, "commit", commit)
+        self.base = f"commit:{resolved['commit']}"
+        records = {BASE: subjects.build(self.store, self.args.repo, resolved, cli.log)}
+        for power in self.policy["placements"]:
+            # Every function starts at a multiple of 2**power bytes, so the code is the same and its addresses are not.
+            label = f"placed-{2**power}"
+            flags = f"-C llvm-args=-align-all-functions={power}"
+            records[label] = subjects.build(self.store, self.args.repo, resolved, cli.log, flags)
+            self.placed[label] = f"wheel-sha256:{records[label]['wheel_sha256']}"
+        candidate = subjects.resolve(self.store, self.args.repo, f"{CANDIDATE}={self.args.candidate}", cli.log)
+        self.candidate = f"wheel-sha256:{candidate['wheel_sha256']}"
+        records[CANDIDATE] = {"requested": candidate["requested"], "commit": candidate["commit"], "build": candidate["build"]}
+        self.out.mkdir(parents=True, exist_ok=True)
+        output.write_new({self.out / "builds.json": output.to_json(records)})
+
+    def calibrate(self) -> Path:
+        builds = {BASE: self.base, AGAIN: self.base, **self.placed}
+        runs = [self.measure(f"calibration-{i + 1}", builds) for i in range(self.policy["calibration_runs"])]
+        placed = [text for label in self.placed for text in ("--placed", label)]
+        self.command("calibrate", *runs, "--base", BASE, "--again", AGAIN, *placed, "--out", self.out)
+        # The control of a noise that is not known well enough.
+        self.command("calibrate", runs[0], "--base", BASE, "--again", AGAIN, *placed, "--out", self.out / "one-run")
+        return self.out / "calibration.json"
+
+    def judge(self, calibration: Path) -> int:
+        run = self.measure("check", {BASE: self.base, AGAIN: self.base, CANDIDATE: self.candidate})
+        self.command("diagnose", run, "--out", run.parent)
+        status, _ = self.check(run, CANDIDATE, calibration, run.parent, "--diagnostics", run.parent / "diagnostics.json")
+        return status
+
+    def controls(self, calibration: Path) -> list[dict[str, Any]]:
+        good = self.store.wheel_path(subjects.resolve(self.store, self.args.repo, f"{BASE}={self.base}", cli.log)["wheel_sha256"])
+        root, wheels = self.out / "controls", self.store.root / "tmp" / f"controls-{self.out.name}"
+        shutil.rmtree(wheels, ignore_errors=True)
+        made = {**faults.controls(good, wheels), "dependencies": faults.make(good, wheels / "faults")["dependencies"]}
+        builds = {BASE: self.base, AGAIN: self.base, **{name: f"wheel:{made[name]}" for name in BUILDS}}
+        run = self.measure("controls/run", builds)
+        shutil.rmtree(wheels)
+        self.command("diagnose", run, "--out", run.parent)
+        observed = ("--diagnostics", run.parent / "diagnostics.json")
+
+        inputs = root / "inputs"
+        inputs.mkdir()
+        saved = json.loads(run.read_text())
+        (inputs / "truncated-run.json").write_bytes(run.read_bytes()[: run.stat().st_size // 2])
+        gone = next(o for o in saved["observations"] if (o["subject"], o["workload"]) == ("clean", "group_sum"))
+        incomplete = {**saved, "observations": [o for o in saved["observations"] if o is not gone]}
+        (inputs / "incomplete-run.json").write_bytes(output.to_json(incomplete))
+        edited = json.loads(calibration.read_text())
+        next(iter(edited["cells"].values()))["group_sum"]["wall_s"]["limit"] = 9.0
+        (inputs / "edited-calibration.json").write_bytes(output.to_json(edited))
+        again = {BASE: self.base, AGAIN: self.base, "clean": self.base}
+        other = self.measure("controls/incompatible", again, workloads=["group_sum"], batch_size=1024, blocks=1)
+        given: dict[str, tuple[Path, str, Path]] = {
+            "missing-run": (inputs / "no-such-run.json", "clean", calibration),
+            "truncated-run": (inputs / "truncated-run.json", "clean", calibration),
+            "edited-calibration": (run, "slow", inputs / "edited-calibration.json"),
+            "incomplete-run": (inputs / "incomplete-run.json", "clean", calibration),
+            "incompatible-run": (other, "clean", calibration),
+            "uncalibrated": (run, "slow", self.out / "one-run" / "calibration.json"),
+        }
+        rows = []
+        for name, expected in {**BUILDS, **INPUTS}.items():
+            out = root / name
+            out.mkdir()
+            if name != "clean":
+                # Each starts beside a verdict that passed, which must not survive it.
+                for file in ("verdict.json", "verdict.md"):
+                    shutil.copy(root / "clean" / file, out / file)
+            where = given.get(name, (run, name, calibration))
+            status, verdict = self.check(*where, out, *(observed if name in BUILDS else ()))
+            rows.append(
+                {
+                    "control": name,
+                    "expected": expected._asdict(),
+                    "exit": status,
+                    "verdict": verdict["verdict"],
+                    "reason_code": verdict["reason_code"],
+                    "deviations": deviations(expected, status, verdict),
+                }
+            )
+        output.write_new({root / "controls.json": output.to_json(rows), root / "controls.md": render_controls(rows).encode()})
+        return rows
+
+    def run(self) -> int:
+        if self.out.exists() and any(self.out.iterdir()):
+            raise StepFailed(f"{self.out} is not empty")
+        self.build()
+        calibration = self.calibrate()
+        status = self.judge(calibration)
+        parts = [self.out / "check" / "verdict.md", calibration.with_suffix(".md")]
+        failed: list[str] = []
+        if self.args.controls:
+            failed = [row["control"] for row in self.controls(calibration) if row["deviations"]]
+            parts.insert(1, self.out / "controls" / "controls.md")
+        notice = f"**Do not use this verdict.** Controls that were not judged as they should be: {', '.join(failed)}.\n\n" if failed else ""
+        summary = notice + "\n".join(part.read_text() for part in parts)
+        output.write_new({self.out / "summary.md": summary.encode()})
+        return 2 if failed else status
+
+
+def render_controls(rows: list[dict[str, Any]]) -> str:
+    lines = ["# Controls", "", "| Control | Exit | Verdict | Reason | As expected |", "|---|---|---|---|---|"]
+    for row in rows:
+        as_expected = "yes" if not row["deviations"] else f"**no**: {'; '.join(row['deviations'])}"
+        lines.append(f"| {row['control']} | {row['exit']} | {row['verdict']} | `{row['reason_code']}` | {as_expected} |")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", type=Path, required=True, help="a new directory")
+    parser.add_argument("--candidate", default="commit:HEAD", metavar="KIND:VALUE", help="as for cli.py run (default: commit:HEAD)")
+    parser.add_argument("--base", metavar="REV", help="another base than the promoted baseline")
+    parser.add_argument("--controls", action="store_true", help="also check builds and inputs with known faults")
+    parser.add_argument("--workload", action="append", metavar="GLOB", help="of the policy's suite (default: the policy's)")
+    parser.add_argument("--cpus", help="CPUs measured processes may use, such as 0-3")
+    parser.add_argument("--store", type=Path, default=cli.default_store(), help="as for cli.py")
+    parser.add_argument("--repo", type=Path, default=cli.REPO, help="as for cli.py")
+    args = parser.parse_args(argv)
+    try:
+        return Job(args).run()
+    except (StepFailed, subjects.InvalidInput, output.OutputExists, OSError, ValueError) as error:
+        cli.log(f"error: {error}")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

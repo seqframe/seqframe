@@ -213,6 +213,21 @@ python benchmarks/crossver/order_replay.py --suite boundaries edges events trips
   --subject main-again=commit:8bf664543477d4d71a5a36ee6b3bcbd33c76381f --subject v0.3.0=tag:v0.3.0 --out OUT
 ```
 
+## `regression`: the scheduled check and its controls
+
+Evidence for #600, measured on 2027-01-01. What it shows is in
+[BENCHMARK_REGRESSION.md](../../../docs/BENCHMARK_REGRESSION.md#evidence).
+
+- `job`: one whole run of `regression_job.py` with the baseline `8bf6645` and the candidate `e9dec23`: the limits, the verdict and the 12 controls.
+- `case-677`: `857a7f9` against `da9813d` on `pattern_count`, with `857a7f9` aligned to 32 bytes as the other placement.
+
+The raw runs, diagnostics, build records and every verdict are in `evidence.tar.xz`. `test_crossver_regression.py` makes the limits, verdicts and
+reports again from it.
+
+```bash
+python benchmarks/crossver/regression_job.py --candidate commit:e9dec2352f6f22a981335aa6863a8d0e08847fb4 --controls --cpus 0,2,5,7 --out OUT
+```
+
 ## `broken-inputs`: wheels, good and broken
 
 `v0.1.0` against three wheel files, at 10,000 rows. The broken ones are made

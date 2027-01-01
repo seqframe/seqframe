@@ -1,0 +1,105 @@
+name: Benchmark regression
+
+# Compares main with the promoted baseline once a week, and a revision by
+# hand (#600, docs/BENCHMARK_REGRESSION.md). Never on a pull request or a push: it takes
+# hours, and a hosted runner's timings are too noisy to hold up a merge.
+#
+#     gh workflow run benchmark-regression.yml -f candidate=REV
+#
+# Nothing waits for this workflow. A failed run is a question to answer, with
+# the guide on that page, and not a broken main.
+
+on:
+  schedule:
+    # Mondays, 03:43 UTC, off the hour, when GitHub delays scheduled runs most.
+    - cron: "43 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      candidate:
+        description: The revision to check (default, the one the workflow runs on)
+        type: string
+        default: HEAD
+      base:
+        description: The revision to compare with (default, the promoted baseline)
+        type: string
+        default: ""
+      controls:
+        description: Also check builds and inputs with known faults
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One at a time, and a started one finishes: its measurements are worth keeping.
+concurrency:
+  group: benchmark-regression
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    # Everything in one job, so that the noise is measured on the machine
+    # whose timings it is used for. Two hosted jobs can get different CPUs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The baseline is an older commit.
+          fetch-depth: 0
+
+      - name: Install the pinned Rust toolchain
+        run: bash tools/install_rust_toolchain.sh
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.0.1
+
+      # No cache: the builds are release builds of other commits, and a wheel
+      # that is measured should come from a clean tree.
+      - name: Calibrate, check and run the controls
+        env:
+          CANDIDATE: ${{ inputs.candidate || 'HEAD' }}
+          BASE: ${{ inputs.base }}
+          CONTROLS: ${{ github.event_name == 'schedule' || inputs.controls }}
+        run: |
+          options=(--candidate "commit:$CANDIDATE")
+          if [ -n "$BASE" ]; then options+=(--base "$BASE"); fi
+          if [ "$CONTROLS" = true ]; then options+=(--controls); fi
+          python benchmarks/crossver/regression_job.py --store "$RUNNER_TEMP/store" --out "$RUNNER_TEMP/regression" "${options[@]}"
+
+      - name: Write the summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f "$RUNNER_TEMP/regression/summary.md" ]; then
+            cat "$RUNNER_TEMP/regression/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No verdict: a step before it failed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # A rebuilt commit can give another wheel, so the wheels are kept too.
+      - name: Collect the measured wheels
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheels"
+          if [ -f "$RUNNER_TEMP/regression/builds.json" ]; then
+            jq -r '.. | .wheel_sha256? // empty' "$RUNNER_TEMP/regression/builds.json" | sort -u |
+              while read -r digest; do cp -r "$RUNNER_TEMP/store/wheels/$digest" "$RUNNER_TEMP/wheels/"; done
+          fi
+
+      # With the attempt in the name, a re-run never stands in for this one.
+      - name: Upload the runs, the calibration and the verdicts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-regression-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/regression
+            ${{ runner.temp }}/wheels
+            ${{ runner.temp }}/store/pending
+            ${{ runner.temp }}/store/refused
+          retention-days: 90

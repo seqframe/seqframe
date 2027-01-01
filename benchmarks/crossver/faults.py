@@ -11,6 +11,9 @@ except where the variant is about that:
 - ``dependencies``: a build that needs a pyarrow the locked environment lacks.
 - ``record``: a wheel whose package file was edited after it was built.
 - ``truncated``: a wheel cut short.
+
+``controls`` makes the builds of the regression controls (#600), each with one
+known difference from the good wheel. ``regression_job.py`` runs them.
 """
 
 from __future__ import annotations
@@ -42,6 +45,35 @@ _break(globals().get("SeqFrame") or globals()["LTSeq"])
 del _break
 '''
 
+# One difference each. ``filter`` is left alone on tables without these columns, as in the worker's first query.
+_TABLE = b"""
+
+def _control(table):
+    agg, derive, keep, held = table.agg, table.derive, table.filter, []
+
+    def on_events(change):
+        return lambda self, predicate: change(self, predicate) if "value" in self.columns else keep(self, predicate)
+
+"""
+_END = b"""
+
+_control(globals().get("SeqFrame") or globals()["LTSeq"])
+del _control
+"""
+CONTROLS = {
+    # Another wheel that does the same.
+    "clean": b"\n# The regression control that changes nothing.\n",
+    # Runs the aggregation once more for nothing, so its time and CPU time double.
+    "slow": _TABLE + b"    table.agg = lambda self, *a, **k: (agg(self, *a, **k).to_arrow(), agg(self, *a, **k))[1]\n" + _END,
+    # Holds 128 MiB from the first warm-up on, so no trial spends time on it.
+    "memory": _TABLE
+    + b"    table.derive = lambda self, *a, **k: (held or held.append(bytearray(b'.') * (128 << 20)), derive(self, *a, **k))[1]\n"
+    + _END,
+    # A condition every row meets: another plan, the same rows.
+    "plan": _TABLE + b"    table.filter = on_events(lambda self, p: keep(self, lambda r: p(r) & (r.id >= 0)))\n" + _END,
+    "wrong": _TABLE + b"    table.filter = on_events(lambda self, p: keep(self, lambda r: r.value > 400))\n" + _END,
+}
+
 
 def rewrite(good: Path, target: Path, suffix: str, edit: Callable[[bytes], bytes], *, fix_record: bool = True) -> None:
     """Copy ``good`` with the member whose name ends in ``suffix`` edited."""
@@ -65,13 +97,27 @@ def rewrite(good: Path, target: Path, suffix: str, edit: Callable[[bytes], bytes
             wheel.writestr(filename, data)
 
 
+def package_file(good: Path) -> str:
+    """The package's ``__init__.py`` in the wheel."""
+    with zipfile.ZipFile(good) as wheel:
+        return next(n for n in wheel.namelist() if n in ("seqframe/__init__.py", "ltseq/__init__.py"))
+
+
+def controls(good: Path, out: Path) -> dict[str, Path]:
+    """Write the wheel of every control under ``out``, where none may exist, and return their paths."""
+    paths = {name: out / name / good.name for name in CONTROLS}
+    for name, path in paths.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        rewrite(good, path, package_file(good), lambda data, added=CONTROLS[name]: data + added)
+    return paths
+
+
 def make(good: Path, out: Path) -> dict[str, Path]:
     """Write every variant under ``out``, where none may exist, and return their paths."""
     paths = {name: out / name / good.name for name in ("behaviour", "dependencies", "record", "truncated")}
     for path in paths.values():
         path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(good) as wheel:
-        package = next(n for n in wheel.namelist() if n in ("seqframe/__init__.py", "ltseq/__init__.py"))
+    package = package_file(good)
     metadata = ".dist-info/METADATA"
     needs = b"\nRequires-Dist: pyarrow>=999\nRequires-Dist:"
     rewrite(good, paths["behaviour"], package, lambda data: data + BEHAVIOUR)
