@@ -123,7 +123,8 @@ and baselines must be measured again.
 execution shapes the harness must handle, not SeqFrame's operators, which BENCH-02
 to BENCH-05 add. `public` has three workloads on public data, at 100,000 and
 3,066,766 rows. `ordering` (BENCH-08) measures where row order is lost and what the
-sorts cost: [BENCHMARK_ORDERING.md](BENCHMARK_ORDERING.md).
+sorts cost: [BENCHMARK_ORDERING.md](BENCHMARK_ORDERING.md). `boundaries` (BENCH-05) is the baseline of run counts,
+distinct, partitions, patterns and run aggregates before #557: [BENCHMARK_BOUNDARIES.md](BENCHMARK_BOUNDARIES.md).
 
 ## Data from the dataset catalog
 

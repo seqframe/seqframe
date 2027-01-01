@@ -201,7 +201,7 @@ WORKLOAD = _fields(
 )
 
 FILE = {
-    "rows": COUNT,
+    "rows": INDEX,  # An empty input is one too.
     "schema": _list(_that(lambda v: isinstance(v, list) and len(v) == 2 and all(isinstance(t, str) and t for t in v), "a name and a type")),
     "sha256": DIGEST,
 }

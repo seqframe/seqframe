@@ -43,6 +43,8 @@ HERE = Path(__file__).resolve().parent
 # What the worker and the reference load. Their digest is part of the suite's
 # identity, since a change to any of them can change what is measured.
 STAGED = ("__init__.py", "api.py", "content.py", "worker.py", "reference.py", "suites/__init__.py")
+# What a suite imports of ``benchmarks/`` itself. It is part of that suite's identity alone.
+BESIDE = {"boundaries": ("boundary_inputs.py",)}
 
 
 def load_suite(name: str, root: Path = HERE) -> api.Suite:
@@ -59,9 +61,10 @@ def load_suite(name: str, root: Path = HERE) -> api.Suite:
 def stage(name: str, directory: Path) -> str:
     """Copy the measured half of the harness out of the checkout; the digest of what was copied."""
     digest = hashlib.sha256()
-    for relative in (*STAGED, f"suites/{name}.py"):
-        data = (HERE / relative).read_bytes()
-        target = directory / "crossver" / relative
+    beside = [(file, HERE.parent / file, directory / file) for file in BESIDE.get(name, ())]
+    staged = [(file, HERE / file, directory / "crossver" / file) for file in (*STAGED, f"suites/{name}.py")]
+    for relative, source, target in (*staged, *beside):
+        data = source.read_bytes()
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("xb") as file:
             file.write(data)

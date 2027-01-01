@@ -22,7 +22,7 @@ Three things that are easily taken for one another are kept apart:
 - `py-seqframe/tests/boundary_kernel/`: the Python suite. Its reference works on Python values; its generator prints a minimized counterexample and the command that replays it.
 - `src/ordered_boundary_suite.rs`: the Rust suite, compiled only under `cargo test`, with a reference of its own. It runs every sequence of length 1 to 8 over {NULL, 0, 1} in every cut on each `cargo test`.
 - `py-seqframe/tests/boundary_kernel/mutants.toml`: each faulty kernel, what it gets wrong and the check that must reject it. A test runs that check on it, so the record cannot go stale. The Rust suite's faults and their checks are in `every_fault_is_rejected`.
-- `benchmarks/boundary_inputs.py`: inputs for #158 (uniform, alternating, skewed, nullable, fragmented) with known starts. It times nothing, and neither does any test.
+- `benchmarks/boundary_inputs.py`: inputs for #158 (uniform, alternating, skewed, nullable, fragmented) with known starts. It times nothing, and neither does any test. The `boundaries` suite of the cross-version harness measures its shapes on the current consumers: [BENCHMARK_BOUNDARIES.md](BENCHMARK_BOUNDARIES.md).
 
 ## Running it
 
