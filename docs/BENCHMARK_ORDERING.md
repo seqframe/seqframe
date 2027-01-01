@@ -33,6 +33,10 @@ answer if it is false:
 - **essential**: the rows are not in the needed order.
 - **unordered**: the query needs none.
 
+That is a statement about the query, so it judges a plan with one sort. Where a plan has several, `matrix.md` shows each with the place its order was lost, and
+does not judge them one by one: under an essential sort, another can be redundant. Among the recorded runs these are `trace_zone_size_*` and the
+windows by an expression that are sorted back (`image_window_id_plus_one`, `_overflow` and `_next_month`). What this page says of their sorts was read from their plans.
+
 The exact plan of each of the 32 runs, and the digests of its files, are in
 [`ordering_runs.json`](../benchmarks/crossver/ordering_runs.json). [Evidence](#evidence) says where the files are and how to check them, and
 [Replay](#replay) measures a run again. Either way a run has a `matrix.md` with one row per query, followed by the order,
@@ -240,9 +244,11 @@ overlapping files alike on one partition and sorts them all. These files are gen
 order. At four partitions and batches of 8,192 rows every answer was right. At eight partitions and 256 rows, `ties_filter_stream` was wrong in all
 its trials: a `filter` after `collect()` lets the round-robin exchange and the merge interleave tied rows. Only tied rows moved. A separate probe
 of the same wheel, file and pins compared the rows under each full key: in eight of eight executions 12 of the kept rows were elsewhere, the first at the row the run
-reported, and every key had its own rows. This is a [known limitation](reference/limitations.md#order-of-rows-tied-on-every-sort-key) (#572, #585), here on real data. The split `MemTable`
-got the same rows right in these runs, though it promises nothing either. So a fix of #646 that reads the table as one stream trades
-the sort for this exchange, and has to check ties with small batches. `matrix.md` shows no times for that query, because a wrong answer has none.
+reported, and every key had its own rows. This is a [known limitation](reference/limitations.md#order-of-rows-tied-on-every-sort-key) (#572, #585), here on real data.
+The split `MemTable` is not safe either, although it got the same rows right in these runs. On the 4,000 generated trips of the suite's tests, at 2, 4, 8 and 16 partitions
+with batches of 64, 256, 256 and 7 rows, it moved tied rows with the filter (`ties_filter_memory`) and also in a plain read (`ties_declared_memory`), where the
+stream kept them. So reading the table as one stream does not bring the risk to #646. It removes it from a plain read and leaves it under a `filter`,
+which is #585. Both have to be checked with small batches. `matrix.md` shows no times for that query, because a wrong answer has none.
 
 ## Try it
 
@@ -288,10 +294,11 @@ $PYTHON -m pytest --noconftest --import-mode=importlib py-seqframe/tests/test_cr
 ```
 
 Those matrices name the source as the place where the order was lost for all three sorts of `trace_zone_size_memory`. That was a defect of `order_matrix.py`,
-fixed since. Made again from the same files, that cell is the only one of the 32 matrices that changes: the first sort answers for the source, the second one
-sorts by a group number that no order knows, and the last one answers for the `CoalescePartitionsExec` above it.
+fixed since: the first sort answers for the source, the second one sorts by a group number that no order knows, and the last one answers for the
+`CoalescePartitionsExec` above it. They also give all sorts of a plan one verdict, which today's tool does not. Made again from the same files, the 32 matrices change in
+the first cell and in the verdicts of `trace_zone_size_*` and the three `image_window_*` queries with two sorts, and in no number.
 
-`order_matrix.py` refuses a run of another version of the suite, whose claims about the rows can differ. So version 1 is read with the checkout of commit `621cfd9` or earlier.
+`order_matrix.py` refuses a run of another version of the suite, whose claims about the rows can differ. So version 1 is read with the checkout of the tag `evidence/ordering-669`, which also has every matrix.
 [`results/ordering`](../benchmarks/crossver/results/ordering) is one small run of version 2, kept as a fixture for the tests, not as a measurement.
 
 ## Replay
@@ -318,9 +325,9 @@ that were set aside.
 - `opposite_order` returned `total_amount`, which differs among tied trips, although only `ties_*` may depend on their order. It now returns the zone. Its
   answers were valid in version 1, and no number here comes from it.
 - `files_*` wrote its four files in every process, just before the trials, and synced nothing. They are now written once on a host, beside the dataset,
-  read-only, synced, and by a process of their own, so that Arrow's memory and threads stay out of the measured one. The first measured process still waits for
-  them, so its `setup_s` is longer: over a second, where the others take 3 ms. Measured again with the plan of the run `files`, the medians
-  are 81, 73 and 82 ms where they were 75, 77 and 81.
+  read-only, synced, with the digest of each file frozen in the suite and checked by every process, and by a process of their own, so that Arrow's memory and threads stay out of the measured one. The first measured process still waits for
+  them, so its `setup_s` is longer: 1.6 to 1.7 s, where the others take 0.11 to 0.17 s, nearly all of it for the digests. Measured again with the plan of the run `files`,
+  the medians are 88, 77 and 78 ms where they were 75, 77 and 81, with the same answers.
 - `first_last_alone` is labelled declared, not unordered: `first` and `last` of a group go by the declared order.
 - The independent answers sort with Arrow's stable sort, which takes keys of any type. On the 48.7M trips of 2025 it gives the same order as before.
 
@@ -335,7 +342,9 @@ that were set aside.
   `events_match_rows_*` is left out of `events-128`: its string views make each small batch save the whole buffer it points into, 2.3 GB a trial.
   `window` was split from `window-views` to make both shorter.
 - **The workloads of a run keep one order in every block**, so `trace_runs_stream` always ran after `trace_runs_memory`. Measured in runs of their own, where no other
-  query ran before them, the two take 196 and 409 ms, and `trace_lag_*` 130 and 242: the ratios are not made by what ran before.
+  query ran before them, the stream and memory take 196 and 409 ms, and `trace_lag_*` 130 and 242. So do the other pairs behind the range of #646: `year_boundaries_*` takes
+  2.0 and 5.7 s, `year_runs_*` 3.2 and 7.3 s and `events_runs_*` 73 and 142 ms, ratios of 0.35, 0.43 and 0.51 where the table has 0.35, 0.44 and 0.52. Their
+  order does not make those five ratios. No other pair was measured alone.
 - **`*_collect_top` executes its aggregation while the query is built**, because that is what `collect()` does. The run counts it as planning time. The wall times here include it.
 - **An earlier set of runs was discarded.** Its filter on repository names matched no row, because the catalog replaces names by
   digests, so its answer checked nothing. The suite now refuses such a filter, and everything here was measured with the corrected suite.
@@ -344,4 +353,4 @@ that were set aside.
   (`?` in the matrices), nor how many of their partitions had rows. Sorts report no peak memory of their own; only the process has one.
 - **Not measured**: one-row batches at 100,000 rows on one or two partitions, which would take more than ten minutes a trial;
   a larger machine; joins; `assume_sorted` with the validation of #500, which does not exist yet.
-- **Spill**: nothing spilled in any run, so nothing here says how these sorts behave under a memory limit.
+- **Spill**: no operator that counts spilled rows reported any. Full sorts and aggregates with keys count them; a top-k and a count without keys do not. No run had a memory limit, so nothing here says how these sorts behave under one.
