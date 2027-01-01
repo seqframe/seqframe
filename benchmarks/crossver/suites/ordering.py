@@ -158,7 +158,22 @@ def split(rows: int, overlapping: bool) -> list[Any]:
     return [np.arange(i, rows, 4) for i in range(4)] if overlapping else np.array_split(np.arange(rows), 4)
 
 
-PARTS = tuple(f"part-{i}.parquet" for i in range(4))
+# The SHA-256 of each file of a layout, as ``write_files`` makes them of ``clocks-1m`` with the harness's pinned pyarrow.
+# The answers depend on the rows alone, so they would not show that the files have other ranges, row groups or encodings.
+LAYOUTS = {
+    "disjoint": {
+        "part-0.parquet": "e695acff96f4c6ae4e01ad41ecbe27a4b69cd11e5b62b7460b3d04e03c8aad84",
+        "part-1.parquet": "97f239da6b8346bfc66eaf84dfd7a770c812662d79ad53cab6678f0f79607f0d",
+        "part-2.parquet": "6f8a3e928f8d6b9d644536412a2b12f7c58c2efcfdc1d819f7850c1ddae88d46",
+        "part-3.parquet": "eb9076d59877cbae2a051eb6838245df2f54def8a7c48411ae80fbf21b5a43c0",
+    },
+    "overlapping": {
+        "part-0.parquet": "2cd15d430cc3a501dd64e80e56688f890cb728f4903310e7bb5133a4414cce64",
+        "part-1.parquet": "143d5f181c22a63ac117025c7e73c3acd833e5fbe81d6f9dd25db17b123790c4",
+        "part-2.parquet": "c2252784453e70f31cdb65c789e4e4f58ab358d1af991012db4aa2e86cc833c1",
+        "part-3.parquet": "bd8f19c9831f7c02ee50b175e2a74e17cf505703fe8563095f32d9482b9ed88a",
+    },
+}
 
 
 def files(overlapping: bool) -> Callable[[Any, str], Any]:
@@ -166,22 +181,32 @@ def files(overlapping: bool) -> Callable[[Any, str], Any]:
 
     They are kept beside the dataset. The first process on a host that needs them has another process write them, and
     waits until they are synced: Arrow's memory and threads would stay in a measured process, and the writeback would
-    meet its trials. So only the ``setup_s`` of that process is longer.
+    meet its trials. So only the ``setup_s`` of that process is much longer. Every process checks the files against
+    ``LAYOUTS``, and the directory is named after the layout, so files of another recipe are never read for these.
     """
+    layout = "overlapping" if overlapping else "disjoint"
 
     def setup(package: Any, path: str) -> Any:
+        import hashlib
         import os
         import subprocess
         import sys
 
-        directory = f"{path.removesuffix('.parquet')}-{'overlapping' if overlapping else 'disjoint'}"
+        frozen = LAYOUTS[layout]
+        name = hashlib.sha256("".join(frozen.values()).encode()).hexdigest()[:16]
+        directory = f"{path.removesuffix('.parquet')}-{layout}-{name}"
         if not os.path.isdir(directory):
             root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
             code = f"import sys; sys.path.append(sys.argv[1]); from {__name__} import write_files as w; w(*sys.argv[2:])"
             how = "overlapping" if overlapping else ""
             subprocess.run([sys.executable, "-I", "-c", code, root, path, directory, how], check=True)
-        if sorted(os.listdir(directory)) != list(PARTS):
-            raise ValueError(f"{directory} does not hold {', '.join(PARTS)} and nothing else: delete it")
+        held = {}
+        for part in sorted(os.listdir(directory)):
+            with open(f"{directory}/{part}", "rb") as file:
+                held[part] = hashlib.file_digest(file, "sha256").hexdigest()
+        if held != frozen:
+            wrong = ", ".join(sorted(part for part in held.keys() | frozen.keys() if held.get(part) != frozen.get(part)))
+            raise ValueError(f"{directory} is not the layout of this suite, by the digest of {wrong}: delete it")
         return scan(package, directory)
 
     return setup
@@ -190,8 +215,7 @@ def files(overlapping: bool) -> Callable[[Any, str], Any]:
 def write_files(path: str, directory: str, overlapping: str) -> None:
     """Write the four files elsewhere and rename them into place, so that ``directory`` is complete or absent.
 
-    They are read-only, as the harness's own datasets are. Their rows need no digest: every answer is
-    checked against the dataset they were made from, whose digest the harness checks.
+    They are read-only, as the harness's own datasets are. ``files`` checks their digests, whoever wrote them.
     """
     import os
     import tempfile
@@ -202,8 +226,8 @@ def write_files(path: str, directory: str, overlapping: str) -> None:
     with tempfile.TemporaryDirectory(prefix="files-", dir=os.path.dirname(path)) as scratch:
         partial = f"{scratch}/files"
         os.mkdir(partial)
-        for name, part in zip(PARTS, split(len(table), bool(overlapping)), strict=True):
-            with open(f"{partial}/{name}", "xb") as file:
+        for i, part in enumerate(split(len(table), bool(overlapping))):
+            with open(f"{partial}/part-{i}.parquet", "xb") as file:
                 pq.write_table(table.take(part), file, row_group_size=50_000)
                 file.flush()
                 os.fchmod(file.fileno(), 0o444)
@@ -214,7 +238,7 @@ def write_files(path: str, directory: str, overlapping: str) -> None:
         try:
             os.rename(partial, directory)
         except OSError:
-            if not os.path.isdir(directory):  # Another process was first: its files hold the same rows.
+            if not os.path.isdir(directory):  # Another process was first.
                 raise
 
 

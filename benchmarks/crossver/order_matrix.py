@@ -33,7 +33,7 @@ else:
 
 ORDER: dict[str, str] = runpy.run_path(str(runner.HERE / "suites" / "ordering.py"))["ORDER"]
 SORTS = ("SortExec", "SortExec(TopK)", "PartialSortExec")
-# What a sort was, given what is true of the rows. Only the data says so: the planner can know less.
+# What the only sort of a plan was, given what is true of the rows. Only the data says so: the planner can know less.
 VERDICTS = {
     "declared": "redundant",
     "derivable": "redundant",
@@ -130,6 +130,10 @@ def compute(nanoseconds: int | None) -> str:
 
 
 def verdict(workload: str, found: list[dict[str, Any]]) -> str:
+    """Whether the query needed its sort. ``ORDER`` speaks of the query's rows, so it cannot tell several sorts apart."""
+    if len(found) > 1:
+        needed = ", at least one is essential" if ORDER[workload] == "essential" else ""
+        return f"{len(found)} sorts, not judged one by one{needed}"
     if found:
         return VERDICTS[ORDER[workload]]
     return "MISSING: the rows are not in order and nothing sorts" if ORDER[workload] == "essential" else "no sort"
@@ -162,7 +166,7 @@ def sources(record: dict[str, Any]) -> str:
 
 
 def spilled(record: dict[str, Any]) -> int:
-    """Rows any operator wrote to disk."""
+    """Rows written to disk, by the operators that count them: a top-k and an aggregate without keys do not."""
     counts = [plans.metric(n, "spilled_rows") for e in record["executions"] for n in e["nodes"]]
     return sum(c for c in counts if c is not None)
 
@@ -244,12 +248,13 @@ def render(run: Any, found: Any, label: str) -> str:
         "",
         "`Sorted` counts the rows each sort read, `Merged` the rows and partitions of each order-preserving merge. Their milliseconds are the "
         "operator's own compute time in one observed trial, summed over partitions that ran at once: not a part of the wall time. "
-        "`Verdict` compares a sort with the data, not with what the planner knew.",
+        "`Verdict for the query` compares a plan's only sort with the data, not with what the planner knew. `Rows are` says which order the "
+        "query's rows have, not what each of several sorts read, so those are not judged one by one.",
         "",
         "Times are medians of the run. `Setup` opens the input, which includes loading it where the source is in memory, and is not part of "
         "`Wall`. Two sources differ in more than their sorts, so the difference of their times is that of the layouts.",
         "",
-        "| Workload | Rows are | Sorted | Order lost at | Verdict | Merged | Aggregation | Source partitions | Setup ms | Wall ms | CPU ms | CPU/wall | First output ms | Peak MiB | Same build again |",
+        "| Workload | Rows are | Sorted | Order lost at | Verdict for the query | Merged | Aggregation | Source partitions | Setup ms | Wall ms | CPU ms | CPU/wall | First output ms | Peak MiB | Same build again |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     details = []
@@ -294,7 +299,7 @@ def render(run: Any, found: Any, label: str) -> str:
     if busy:
         beside = sum(b > 1 for b in busy)
         lines += ["", f"Other processes used more than one core beside {beside} of the run's {len(busy)} processes, of all subjects, and at most {max(busy):.1f}."]
-    lines += ["", f"Rows spilled to disk, in all {len(captured)} captured workloads: {total:,}.", "", "## Transitions", ""]
+    lines += ["", f"Rows spilled to disk in all {len(captured)} captured workloads, by the operators that count them: {total:,}.", "", "## Transitions", ""]
     lines.append("What each operator states of its output, from the source to the result. It is the planner's knowledge, not the data's.")
     return "\n".join([*lines, *details]) + "\n"
 

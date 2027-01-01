@@ -7,6 +7,7 @@ the sorts in locally captured plans.
 """
 
 import dataclasses
+import hashlib
 import sys
 from pathlib import Path
 
@@ -87,6 +88,16 @@ def pageviews():
     return table.sort_by([("count_views", "descending"), *((key, "ascending") for key in ordering.VIEWS[1:])])
 
 
+def layouts(path, directory):
+    """What ``ordering.LAYOUTS`` is for the dataset at ``path`` and the pyarrow of the tests: both change the digests."""
+    found = {}
+    for layout in ordering.LAYOUTS:
+        ordering.write_files(str(path), str(directory / layout), "overlapping" if layout == "overlapping" else "")
+        files = sorted((directory / layout).iterdir())
+        found[layout] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+    return found
+
+
 @pytest.fixture(scope="module")
 def inputs(tmp_path_factory):
     generated = SUITE.dataset("clocks-1m")
@@ -105,7 +116,9 @@ def inputs(tmp_path_factory):
     directory = tmp_path_factory.mktemp("ordering")
     for name, table in tables.items():
         pq.write_table(table, directory / f"{name}.parquet", row_group_size=500)
-    return {name: str(directory / f"{name}.parquet") for name in tables}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ordering, "LAYOUTS", layouts(directory / "clocks-1m.parquet", tmp_path_factory.mktemp("layouts")))
+        yield {name: str(directory / f"{name}.parquet") for name in tables}
 
 
 def measured(workload, path, tmp_path):
@@ -234,6 +247,8 @@ def test_several_files_are_written_once_beside_the_dataset(tmp_path, monkeypatch
     path = store / "clocks.parquet"
     rows = pa.table({"id": range(10)})
     pq.write_table(rows, path)
+    (tmp_path / "layouts").mkdir()
+    monkeypatch.setattr(ordering, "LAYOUTS", layouts(path, tmp_path / "layouts"))
     setup = ordering.files(overlapping)
     own = pq.write_table
     # Not in this process, which would be a measured one: Arrow's memory and threads would stay in it.
@@ -255,6 +270,37 @@ def test_several_files_are_written_once_beside_the_dataset(tmp_path, monkeypatch
         damage()  # One file short, and then four with a wrong one.
         with pytest.raises(ValueError, match="delete it"):
             setup(seqframe, str(path))
+
+
+def test_several_files_of_another_layout_are_refused(tmp_path, monkeypatch):
+    """They hold the right rows, so every answer would be right and the time that of something else."""
+    path = tmp_path / "clocks.parquet"
+    pq.write_table(pa.table({"id": range(100)}), path)
+    (tmp_path / "layouts").mkdir()
+    frozen = layouts(path, tmp_path / "layouts")
+    monkeypatch.setattr(ordering, "LAYOUTS", frozen)
+    setup = ordering.files(False)
+    setup(seqframe, str(path))
+    (directory,) = tmp_path.glob("clocks-disjoint-*")
+    part = directory / "part-2.parquet"
+    rows = pq.read_table(part)
+    part.unlink()
+    pq.write_table(rows, part, row_group_size=5)
+    assert pq.read_table(directory).sort_by("id")["id"].to_pylist() == list(range(100))
+    with pytest.raises(ValueError, match="by the digest of part-2.parquet: delete it"):
+        setup(seqframe, str(path))
+    # Another recipe has a directory of its own, so it does not meet these files.
+    monkeypatch.setattr(ordering, "LAYOUTS", {**frozen, "disjoint": dict.fromkeys(frozen["disjoint"], "0" * 64)})
+    with pytest.raises(ValueError, match="is not the layout of this suite"):
+        setup(seqframe, str(path))
+    assert len(list(tmp_path.glob("clocks-disjoint-*"))) == 2
+
+
+def test_the_frozen_layouts_are_of_four_files_each():
+    for files in ordering.LAYOUTS.values():
+        assert list(files) == [f"part-{i}.parquet" for i in range(4)]
+        assert all(len(digest) == 64 for digest in files.values())
+    assert len({digest for files in ordering.LAYOUTS.values() for digest in files.values()}) == 8
 
 
 def test_a_filter_that_keeps_no_row_is_refused(inputs):
@@ -316,6 +362,20 @@ def test_the_matrix_counts_every_sort_of_the_plans(inputs, top_k, monkeypatch, t
     assert "| SortExec" in matrix
 
 
+def test_several_sorts_of_a_plan_get_no_verdict_together():
+    """The second sort here is essential. The first only repairs what the split source lost, so it is redundant."""
+    rows = pa.table({"id": range(ROWS), "value": np.random.default_rng(5).permutation(ROWS)})
+    with pinned_engine(target_partitions=4, batch_size=256), capture_execution() as seen:
+        table = seqframe.SeqFrame.from_arrow(rows).assume_sorted("id")
+        table.derive(previous=lambda r: r.value.shift(1)).sort("value").to_arrow()
+    found = order_matrix.sorts({"executions": [plans.normalized(e, []) for e in seen["executions"]]})
+    assert len(found) == 2
+    assert order_matrix.verdict("opposite_order", found) == "2 sorts, not judged one by one, at least one is essential"
+    assert order_matrix.verdict("trace_lag_memory", found) == "2 sorts, not judged one by one"
+    assert [order_matrix.verdict("opposite_order", [s]) for s in found] == ["essential"] * 2
+    assert order_matrix.verdict("trace_lag_memory", found[1:]) == "redundant"
+
+
 def test_the_rows_of_a_top_k_come_from_the_collection_it_reads(inputs):
     """No operator under it counts them, whether or not the sort reads its input in an execution of its own."""
     path = inputs["taxi-2023-ordered"]
@@ -358,7 +418,13 @@ def test_the_matrix_of_a_saved_run_is_made_from_its_files(saved, capsys, tmp_pat
         if name in wrong:  # No time, and the reason in place of the sorts.
             assert times == {"–"} and "wrong_result; column total_amount" in row["Sorted"]
         else:
-            assert "–" not in times and " keys ×" in row["Sorted"] and row["Verdict"] in ("redundant", "essential")
+            assert "–" not in times and " keys ×" in row["Sorted"]
+    judged = {name: row["Verdict for the query"] for name, row in cells.items() if name not in wrong}
+    assert judged == {
+        "trace_zone_size_memory": "3 sorts, not judged one by one",
+        "opposite_order": "essential",
+        "files_overlapping_sort": "essential",
+    }
 
 
 def test_each_sort_of_a_plan_has_its_own_place_where_the_order_was_lost(saved):
@@ -443,6 +509,22 @@ def test_a_replay_measures_the_recorded_plans(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "diagnose", lambda args: 2)
     assert order_replay.main(["window", "views", *places, *shared]) == 2
     assert list(made) == ["window"]  # It stops at what failed.
+
+
+def test_a_replay_reads_the_matrix_where_it_wrote_the_run(monkeypatch, tmp_path):
+    """A shell leaves the ``~`` of ``--out=~/runs`` to the program, and the harness expands it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    places = []
+    monkeypatch.setattr(cli, "run", lambda args: places.append(args.out) or 0)
+    monkeypatch.setattr(cli, "diagnose", lambda args: places.append(args.run.parent) or 0)
+    monkeypatch.setattr(order_matrix, "main", lambda argv: places.append(Path(argv[0])) or 0)
+    command = ["window", "--subject", "main=commit:HEAD", "--out=~/runs"]
+    assert order_replay.main(command) == 0
+    assert places == [tmp_path / "runs" / "window"] * 3
+    places[0].mkdir(parents=True)
+    with pytest.raises(SystemExit):  # Before it measures again.
+        order_replay.main(command)
+    assert len(places) == 3
 
 
 @pytest.mark.parametrize(

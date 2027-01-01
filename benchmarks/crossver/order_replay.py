@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     cli.data_arguments(parser)
     parser.set_defaults(timeout=RECORDED["timeout_s"])
     args = parser.parse_args(argv)
+    args.out = args.out.expanduser()  # As cli.py does, or the run and its matrix would be in two places.
     names = list(dict.fromkeys(args.runs)) or [n for n, run in RECORDED["runs"].items() if args.issue in run["issues"]]
     if (args.runs and args.issue) or not names or not set(names) <= set(RECORDED["runs"]):
         parser.error("name recorded runs, or give an --issue that has some")
