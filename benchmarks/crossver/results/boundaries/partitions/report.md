@@ -11,8 +11,8 @@ Times are medians. `Setup` opens the input and declares its order, loading inclu
 
 | Workload | Asks for | Answered by | Source | Setup ms | Wall ms | Million rows/s | First output ms | CPU/wall | Peak MiB | `main` / `v0.3.0` | Same build again |
 |---|---|---|---|--:|--:|--:|--:|--:|--:|---|---|
-| `partitions_trips_parquet` | full partition | 259 plans | 207 × 4 / 1; 7 × 4 / 9; 6 × 4 / 3; 15 other kinds | 1.3 | 1,051.9 | 2.9 | 1,049.3 | 1.11 | 169 | 1.00 (0.99–1.01) | 1.00 (0.99–1.02) |
-| `partitions_trips_ordered` | full partition | 259 plans | 258 × 1 / ?; 4 / 593 | 205.7 | 654.2 | 4.7 | 651.8 | 2.22 | 552 | 1.03 (0.92–1.15) | 0.98 (0.89–1.01) |
-| `partitions_trips_original` | full partition | 259 plans | 258 × 1 / ?; 4 / 593 | 209.8 | 692.6 | 4.4 | 690.2 | 2.33 | 512 | 1.03 (0.97–1.10) | 1.01 (0.95–1.10) |
+| `partitions_trips_parquet` | full partition | 259 plans | 207 × 4 / 1; 7 × 4 / 9; 6 × 4 / 2; 15 other kinds | 1.4 | 1,098.0 | 2.8 | 1,095.2 | 1.11 | 222 | 1.00 (0.98–1.01) | 1.00 (1.00–1.03) |
+| `partitions_trips_ordered` | full partition | 259 plans | 258 × 1 / ?; 4 / 593 | 209.7 | 696.3 | 4.4 | 693.7 | 2.22 | 579 | 1.05 (1.00–1.17) | 0.99 (0.89–1.12) |
+| `partitions_trips_original` | full partition | 259 plans | 258 × 1 / ?; 4 / 593 | 210.4 | 771.9 | 4.0 | 769.1 | 2.31 | 540 | 1.02 (0.95–1.07) | 1.01 (0.99–1.07) |
 
 Other processes used more than one core beside 0 of the run's 27 processes, of all subjects, and at most 0.9.

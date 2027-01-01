@@ -84,12 +84,12 @@ FROZEN: dict[str, str] = {
     "trips-ordered first-row-of-each-key/1": "7252dfa10bbe34ee15cab2d517b94c229c4d113a84d5cf2dfbaa1788ec3451c8",
     "trips-ordered pattern-count-within-runs/1": "c28227b53083aa22506f06ffb6076fbedbd527406757299fbd30ad0beaa91dd1",
     "trips-ordered longest-runs-of-kept-rows/1": "b19a43abd40facd6ca276fe778ce211cdbf918b372c6099f3607456579113629",
-    "trips-ordered rows-of-every-partition/1": "e1f5244a5d6e2a1e3a7d7a0c88486333cfcbae17c0aeb4cf23bc76a698f3b882",
+    "trips-ordered rows-of-every-partition/2": "d0922703ed56482986eb1e333039726393469418f9b5f05655e6e299b495c878",
     "trips-original first-row-of-each-run/1": "691854700e213381cbd0d6d192f68227ed1299c7db14d3b51b36dc05296824e6",
     "trips-original first-row-of-each-key/1": "3056c64df0ec2d22f8ddc2861adbceca3b42ba8cf82a00de8996858b82b8642a",
     "trips-original pattern-count-within-runs/1": "ed5a0eaf3078254ac633d735b771bd43c97121d4d0f97a8f5aec246557f3e3cf",
     "trips-original longest-runs-of-kept-rows/1": "9797bcd2b63c52933323a8e0a79a4212da1830aa86c6923959c0dcf9dab935e0",
-    "trips-original rows-of-every-partition/1": "e1f5244a5d6e2a1e3a7d7a0c88486333cfcbae17c0aeb4cf23bc76a698f3b882",
+    "trips-original rows-of-every-partition/2": "d0922703ed56482986eb1e333039726393469418f9b5f05655e6e299b495c878",
     "year-ordered pattern-count-within-runs/1": "9e6bd3b1af167b05134426e3c6aaa53fcf8464cb446a72c4c58c3f60a299fac7",
     "year-ordered longest-runs-of-kept-rows/1": "be50e6e62c2352e883e37509b3afc9c37e3cde81e05fc4fc9ea3fff555b66725",
     "uniform-1m first-row-of-each-run/1": "2775218d50d18bafd8e8ab4a3f4a02f47b31d54bc94b89459425b62d257aeeff",
@@ -120,15 +120,15 @@ FROZEN: dict[str, str] = {
     "aba first-row-of-each-run/1": "1d674489b70d132df8370dc5e5c7d28b02035a7de91d5cade64611fb63cdfb5d",
     "aba first-row-of-each-key/1": "522f23ca86faeec1d3852fdb99c772ca3c19e5934d7076dc41f9c3766f0e5fd0",
     "aba pattern-count-within-runs/1": "6f6daba6c724b6888cd3a9b80bae22c991ed04a327518bcc0bcd20ade7f2d942",
-    "aba rows-of-every-partition/1": "6190c6673f47f2ce203ccf68f96283f62d3f285fd0b6a80f0c7797600e825834",
+    "aba rows-of-every-partition/2": "3445a48e9efc67a23ce139e62019308111c93371fc0bff2255a0b51b3532e781",
     "empty first-row-of-each-run/1": "ebc590404ca03a2afdf92e8cd9dc0720ce81c9bea194dcc5b27d19846a80b1c3",
     "empty first-row-of-each-key/1": "ebc590404ca03a2afdf92e8cd9dc0720ce81c9bea194dcc5b27d19846a80b1c3",
     "empty pattern-count-within-runs/1": "6f6daba6c724b6888cd3a9b80bae22c991ed04a327518bcc0bcd20ade7f2d942",
-    "empty rows-of-every-partition/1": "ebc590404ca03a2afdf92e8cd9dc0720ce81c9bea194dcc5b27d19846a80b1c3",
+    "empty rows-of-every-partition/2": "44c7b1a51bd1d1c81d14ec6e6adec5504183c2c0811104353f2dd3a7a5c58357",
     "spanning first-row-of-each-run/1": "af59fd9aaeccacd0768477d18d25c665e52fc27fcd753cd8a7bd631c7f0f3835",
     "spanning first-row-of-each-key/1": "af59fd9aaeccacd0768477d18d25c665e52fc27fcd753cd8a7bd631c7f0f3835",
     "spanning pattern-count-within-runs/1": "8dd1665594c05e0ee533ae5ba27178ef39b8d7605a3c79b83613f7b6685bcc54",
-    "spanning rows-of-every-partition/1": "dcfd58a1e2a7b1e9c06d05f558cc76de14d7b178666ca4a24cd0cd3923e75e3b",
+    "spanning rows-of-every-partition/2": "f136fab91877981e4affee47c6783802767b786f3f882838538455fbd0aa3c3f",
 }
 
 KEY = {"events": ("actor_id",), "trips": ("PULocationID",), "year": ("PULocationID",)}
@@ -306,16 +306,24 @@ def count_keys(key: tuple[str, ...]) -> Plan:
 
 
 def partitions(key: tuple[str, ...], columns: tuple[str, ...]) -> Plan:
-    """Every row of every partition. Each is a query of its own, and all of them run while this one is built.
+    """Every row of every partition, next to the key the build returned it under. The one key column is among ``columns``.
 
-    The harness drains one stream, so the rows are handed to it as a table in memory, which copies none of them.
+    Each partition is a query of its own, and all of them run while this one is built. The harness drains one stream, so
+    the rows are handed to it as a table in memory. That copies none of them, and adds ``partition``, one value per row.
     """
+
+    def under(found: Any, part: Any) -> Any:
+        import pyarrow as pa
+
+        rows = part.select(*columns).to_arrow()
+        return rows.append_column("partition", pa.repeat(pa.scalar(found, rows.schema.field(key[0]).type), len(rows)))
 
     def plan(t: Any) -> Any:
         import pyarrow as pa
 
-        parts = [part.select(*columns).to_arrow() for part in t.partition(*key).values()]
-        return type(t).from_arrow(pa.concat_tables(parts)) if parts else t.select(*columns)
+        # Without partitions there should be no rows either. If there are, they are under no key, which is a wrong answer.
+        parts = [under(found, part) for found, part in t.partition(*key).items()] or [under(None, t)]
+        return type(t).from_arrow(pa.concat_tables(parts))
 
     return plan
 
@@ -422,8 +430,8 @@ def expect_groups(t: Any, key: tuple[str, ...]) -> Any:
 
 
 def expect_partitions(t: Any, key: tuple[str, ...], columns: tuple[str, ...]) -> Any:
-    """All rows. Which partition a row was in shows in its key, and the order of partitions is not promised."""
-    return t.select(list(columns))
+    """Each row once, under its own key in the input. The order of partitions is not promised."""
+    return t.select(list(columns)).append_column("partition", t[key[0]])
 
 
 def expect_pattern(t: Any, key: tuple[str, ...], value: str) -> Any:
@@ -481,7 +489,9 @@ def frozen(dataset: str, contract: str, key: tuple[str, ...], answer: Callable[.
 WORKLOADS: list[Workload] = []
 # The contracts whose answer is a field of ``FACTS``, and those that promise no order of rows.
 COUNTED: dict[str, str] = {}
-UNORDERED = {"first-row-of-each-key/1", "rows-of-every-partition/1"}
+UNORDERED = {"first-row-of-each-key/1", "rows-of-every-partition/2"}
+# The contracts that have changed. Version 1 of this one did not say which partition a row was returned in.
+VERSIONS = {"rows-of-every-partition": 2}
 
 
 def add(
@@ -495,7 +505,7 @@ def add(
     answer: Callable[..., Any],
     *args: Any,
 ) -> None:
-    contract = f"{contract}/1"
+    contract = f"{contract}/{VERSIONS.get(contract, 1)}"
     counts = {"run-count/1": "runs", "group-count/1": "groups"}
     if contract in counts:
         COUNTED[f"{dataset} {contract}"] = counts[contract]
@@ -594,7 +604,7 @@ def generated(
 MILLION = 1_000_000
 SUITE = Suite(
     id="boundaries",
-    version=1,
+    version=2,
     datasets=(
         catalog("events-ordered", *GITHUB, "ordered"),
         catalog("events-original", *GITHUB, "original"),

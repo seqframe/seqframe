@@ -25,7 +25,7 @@ if str(BENCHMARKS) not in sys.path:
 
 import boundary_inputs
 from crossver import api, baselines, boundary_report, cli, compare, order_matrix, order_replay
-from crossver import reference, runner, worker
+from crossver import content, reference, runner, worker
 from crossver.suites import boundaries
 
 SUITE = boundaries.SUITE
@@ -127,6 +127,58 @@ def test_every_query_gives_its_independent_answer(
     assert reference.validate(SUITE, request)["verdicts"] == [["valid", None]]
 
 
+def moved(a, b):
+    """The partitions ``a`` and ``b`` with the first row of each in the other."""
+    return [pa.concat_tables([b[:1], a[1:]]), pa.concat_tables([a[:1], b[1:]])]
+
+
+# What a build could return as the partitions of an input with the keys ``keys``, given the right ones in ``parts``.
+PARTITIONINGS = {
+    "right": lambda keys, parts: (keys, parts),
+    "in another order": lambda keys, parts: (keys[::-1], parts[::-1]),
+    "all rows in one": lambda keys, parts: (keys[:1], [pa.concat_tables(parts)]),
+    "all rows in each": lambda keys, parts: (keys, [pa.concat_tables(parts)] * len(keys)),
+    "two rows swapped": lambda keys, parts: (keys, [*moved(*parts[:2]), *parts[2:]]),
+    "two keys swapped": lambda keys, parts: ([keys[1], keys[0], *keys[2:]], parts),
+    "a row lost": lambda keys, parts: (keys, [parts[0][1:], *parts[1:]]),
+    "a row twice": lambda keys, parts: (keys, [pa.concat_tables([parts[0][:1], parts[0]]), *parts[1:]]),
+    "a row twice and one lost": lambda keys, parts: (
+        keys, [pa.concat_tables([parts[0][:1], parts[0]]), parts[1][1:], *parts[2:]]
+    ),
+    "no partitions": lambda keys, parts: ([], []),
+}  # fmt: skip
+# The rows of these are the input's, each once. Only the partition they were returned in is wrong.
+MISPLACED = ("all rows in one", "two rows swapped", "two keys swapped")
+
+
+@pytest.mark.parametrize("returned", PARTITIONINGS)
+@pytest.mark.parametrize("name", ["partitions_aba", "partitions_trips_ordered", "partitions_trips_original"])
+def test_a_full_partition_is_valid_only_with_each_row_once_under_its_own_key(
+    inputs, facts_of_the_small_inputs, tmp_path, monkeypatch, name, returned
+):
+    workload = SUITE.workload(name)
+    path, key = inputs[workload.dataset], key_of(workload.dataset)[0]
+    table = pq.read_table(path)
+    keys = sorted(set(table[key].to_pylist()))
+    parts = [table.filter(pa.array([k == found for k in table[key].to_pylist()])) for found in keys]
+    made = dict(zip(*PARTITIONINGS[returned](keys, parts), strict=True))
+    monkeypatch.setattr(
+        seqframe.SeqFrame, "partition",
+        lambda self, *by: {k: seqframe.SeqFrame.from_arrow(part) for k, part in made.items()},
+    )  # fmt: skip
+    columns = boundaries.ORDER["trips"] if "trips" in name else ("k", "v")
+    expected = table.select(columns).append_column("partition", table[key])
+    frozen = f"{workload.dataset} {workload.contract}"
+    monkeypatch.setitem(boundaries.FROZEN, frozen, content.digest(expected, ordered=False))
+    result = answer(workload, path, tmp_path, 1)
+    ((status, reason),) = reference.validate(SUITE, {"results": [result], "datasets": {workload.dataset: path}})["verdicts"]
+    assert status == ("valid" if returned in ("right", "in another order") else "wrong_result"), reason
+    if returned in MISPLACED:
+        with pa.memory_map(result["path"]) as source:
+            rows = pa.ipc.open_file(source).read_all().select(columns)
+        assert content.difference(rows, table.select(columns), ordered=False) is None
+
+
 def test_every_answer_is_frozen_and_every_input_has_facts():
     assert set(boundaries.FACTS) == {d.id for d in SUITE.datasets}
     needed = {f"{w.dataset} {w.contract}" for w in SUITE.workloads}
@@ -196,22 +248,33 @@ def test_the_suite_brings_the_inputs_it_imports(tmp_path):
 # --- Recorded runs and report -------------------------------------------------
 
 RECORDED = order_replay.BOUNDARIES
+# The runs that docs/BENCHMARK_BOUNDARIES.md promises for each issue. Written out, so that the mapping is not its own judge.
+SMALL = ["events", "trips", "partitions", "made", "fragmented", "edges"]
+PROMISED = {
+    557: ["events", "trips", "year", "partitions", "made", "fragmented", "edges"],
+    554: ["events", "trips", "year"],
+    648: ["events", "trips", "year"],
+    560: SMALL,
+    561: SMALL,
+    235: ["events", "trips"],
+}
 
 
 def test_the_recorded_runs_cover_the_suite_once():
     measured = [w for run in RECORDED["runs"].values() for w in run["workloads"]]
     assert sorted(measured) == sorted(w.name for w in SUITE.workloads)
-    assert {issue for run in RECORDED["runs"].values() for issue in run["issues"]} >= {557, 554, 560, 561, 235, 648}
+    assert {issue for run in RECORDED["runs"].values() for issue in run["issues"]} == set(PROMISED)
 
 
-def test_a_replay_takes_the_plan_of_the_boundary_runs(monkeypatch, tmp_path):
+@pytest.mark.parametrize("issue", PROMISED)
+def test_a_replay_takes_the_promised_runs_with_their_plan(monkeypatch, tmp_path, issue):
     made = {}
     monkeypatch.setattr(cli, "run", lambda args: made.update({args.out.name: cli.make_plan(args, SUITE)}) or 0)
     monkeypatch.setattr(cli, "diagnose", lambda args: 0)
     monkeypatch.setattr(boundary_report, "main", lambda argv: 0)
-    command = ["--suite", "boundaries", "--issue", "557", "--subject", "main=commit:HEAD", "--out", str(tmp_path)]
+    command = ["--suite", "boundaries", "--issue", str(issue), "--subject", "main=commit:HEAD", "--out", str(tmp_path)]
     assert order_replay.main(command) == 0
-    assert list(made) == [name for name, run in RECORDED["runs"].items() if 557 in run["issues"]]
+    assert list(made) == PROMISED[issue]
     for name, plan in made.items():
         recorded = RECORDED["runs"][name]
         assert set(plan["workloads"]) == set(recorded["workloads"])
@@ -297,7 +360,8 @@ def test_an_archived_run_is_the_recorded_one_and_gives_its_report(archive, name,
     assert run["plan"]["pin"] == {key: recorded[key] for key in ("target_partitions", "batch_size")}
     assert {o["status"] for o in run["observations"]} == {"valid"}
     assert run["subjects"]["main"]["commit"] == RECORDED["build"]
-    assert run["suite"]["sha256"] == RECORDED["evidence"]["suite_sha256"]
+    assert run["suite"]["version"] == recorded["suite_version"]
+    assert run["suite"]["sha256"] == RECORDED["evidence"]["suites"][str(recorded["suite_version"])]
     for diff in directory.glob("diff-*.json"):
         candidate = diff.stem.removeprefix("diff-")
         assert json.loads(diff.read_text()) == compare.compare(run, "main", run, candidate)
@@ -306,6 +370,19 @@ def test_an_archived_run_is_the_recorded_one_and_gives_its_report(archive, name,
     assert boundary_report.main([str(directory), "--out", str(tmp_path / "report.md")]) == 0
     report = (tmp_path / "report.md").read_text()
     assert report == (RESULTS / "boundaries" / name / "report.md").read_text() == (directory / "report.md").read_text()
+
+
+@pytest.mark.parametrize("name", RECORDED["runs"])
+def test_an_archived_run_answers_the_contracts_the_suite_has_now(archive, name):
+    """Version 2 changed the full partition alone, so a run of version 1 is evidence as long as it has none."""
+    run = baselines.read_run(archive / name / "run.json")
+    now = api.describe(SUITE, {})["workloads"]
+    assert {w: run["suite"]["workloads"][w] for w in run["plan"]["workloads"]} == {w: now[w] for w in run["plan"]["workloads"]}
+
+
+def test_the_archive_has_the_first_suite_with_the_digest_its_runs_recorded(archive, monkeypatch, tmp_path):
+    monkeypatch.setattr(runner, "HERE", archive / "suite-1" / "crossver")
+    assert runner.stage("boundaries", tmp_path / "staged") == RECORDED["evidence"]["suites"]["1"]
 
 
 def test_the_archived_replay_ran_the_same_plan_on_the_same_builds(archive):

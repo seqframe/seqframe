@@ -6,7 +6,7 @@ these operations is judged against it with the [replay](#replay) below.
 
 Builds: `main` at `8bf664543477d4d71a5a36ee6b3bcbd33c76381f` (B0) and the tag `v0.3.0`, which is from before #644. Both are
 release wheels with fat LTO, built by the harness with one compiler. Measured on 2027-01-01 in a container on a shared Intel Core i7-8700K, on four
-physical cores (`--cpus 0,2,5,7`). Suite [`boundaries`](../benchmarks/crossver/suites/boundaries.py), version 1. The harness is the one of
+physical cores (`--cpus 0,2,5,7`). Suite [`boundaries`](../benchmarks/crossver/suites/boundaries.py), [versions 1 and 2](#evidence). The harness is the one of
 [BENCHMARK_CROSS_VERSION.md](BENCHMARK_CROSS_VERSION.md). All 1,134 measured processes gave the independent answer.
 
 ## Answers
@@ -32,7 +32,7 @@ physical cores (`--cpus 0,2,5,7`). Suite [`boundaries`](../benchmarks/crossver/s
 | `distinct_*` | stable distinct: the first row of each group | `distinct(key)` |
 | `groups_*` | global group count | `agg(by=key, ...).count()` |
 | `keys_*` | partition keys | `len(partition(key).keys())` |
-| `partitions_*` | full partition: every row of every group | each `partition(key)` table, read |
+| `partitions_*` | full partition: every row of every group | each `partition(key)` table, read, with the key it was returned under |
 | `pattern_*` | neighbouring rows of one run that match two steps | `search_pattern_count(..., partition_by=key)` |
 | `pipeline_*` | filter, runs, one row per run, the 100 longest | `filter → group_ordered → agg → sort → head` |
 
@@ -55,7 +55,7 @@ nullable at odd bitmap offsets, and with string, dictionary and two-column keys.
 over three batches with an empty one between them.
 
 The suite freezes the digest of every file, the facts in this table and the digest of every answer. The reference checks all three before it
-judges a build.
+judges a build. A full partition is right only if it has each input row once, under that row's own key.
 
 **Sources.** `original` has no order a scan could declare. So both layouts are also read from memory, in file order, as one stream that needs no sort, and only those two rows
 of a table compare layouts. `*_parquet` scans the ordered file. What the sort under a split `MemTable` costs is in [BENCHMARK_ORDERING.md](BENCHMARK_ORDERING.md).
@@ -72,11 +72,11 @@ Median wall milliseconds on `main`, four partitions, batches of 8,192 rows:
 | Stable distinct | 241 | 142 | 165 | 477 | 169 | 256 |
 | Global group count | 16.6 | 5.4 | 8.5 | 12.8 | 4.7 | 4.9 |
 | Partition keys | 133 | 85.1 | 89.4 | 144 | 4.7 | 4.7 |
-| Full partition | – | – | – | 1,052 | 654 | 693 |
+| Full partition | – | – | – | 1,098 | 696 | 772 |
 | Pattern within runs | **11.9** | 35.4 | 34.8 | **22.4** | 67.9 | 71.6 |
 | Pipeline | 437 | 393 | 1,125 | 875 | 784 | 3,940 |
 
-Bold: a direct Parquet reader answered. Yellow 2025, 48.7M rows from Parquet: `runs` 5,373, `predicate` **56.9**, groups 173, pattern **482**, pipeline 15,107.
+Bold: a direct Parquet reader answered, as the captured route of `main` says. Yellow 2025, 48.7M rows from Parquet: `runs` 5,373, `predicate` **56.9**, groups 173, pattern **482**, pipeline 15,107.
 
 Throughput, setup, first output, CPU, peak RSS, routes and source splits of each workload are in the seven [reports](../benchmarks/crossver/results/boundaries).
 Nothing here streams: where a query returns rows, its first batch comes after at least 96% of its wall time, in the median of every workload.
@@ -122,16 +122,19 @@ One partition, so that a consumer meets the batches as they were made. Milliseco
 
 ## Both sides of #644
 
-Wall time of `main` over `v0.3.0`, interleaved in one run. 0.3.0 cannot say what it executed.
+Wall time of `main` over `v0.3.0`, interleaved in one run. Only `main` reports what it executed, so every route named on this page is one captured
+on `main`. The routes of 0.3.0 are not known.
 
 | | `group_ordered(r.key)` | `group_ordered(r.key != r.key.shift(1))` |
 |---|--:|--:|
-| Ordered Parquet file | 0.31, 0.41, 0.41 (events, trips, 2025) | 0.99, 1.01, 1.02: the direct reader in both |
+| Ordered Parquet file | 0.31, 0.41, 0.41 (events, trips, 2025) | 0.99, 1.01, 1.02: the direct reader on `main` |
 | In memory, ordered | 0.20, 0.26 | 2.72, 2.79 |
 | In memory, original | 0.10, 0.09 | 2.11, 2.19 |
 | Stress inputs, `int64` | 0.05 to 0.21 | 2.02 to 3.95, the last on fragmented batches |
 | String, dictionary key | 0.30, 0.45 | – |
 | Two-column key | – | 3.79 |
+
+That 0.3.0 also used its direct reader for the predicate on a sorted file is an inference from the equal times, not an observation.
 
 #644 reported a cost of 1.9 to 2.6 times for the second form, in exchange for less memory. Here it goes higher, and the peak RSS is 0.76 to 0.98 times that of 0.3.0. On the first form the gain in memory is larger: 128 MiB against 5.3 GiB on 2025.
 Nothing else moved by more than 11%. The largest are `groups_composite` and `keys_composite`, 1.11 and 1.10 times, and `distinct_utf8`, 0.90.
@@ -140,7 +143,7 @@ Nothing else moved by more than 11%. The largest are `groups_composite` and `key
 
 - **NULL keys.** `r.key != r.key.shift(1)` is NULL next to a NULL, and NULL starts a group, so the nullable input has 505,000 such groups, not 10,000. `predicate_nullable` and
   `predicate_offsets` have a contract of their own and no ratio to `runs`.
-- **Full partition of `events`** is not measured. `partition()` runs one query per key. At the 2.5 ms per key of `partitions_trips_ordered` its 192,107 keys would take about eight minutes a trial.
+- **Full partition of `events`** is not measured. `partition()` runs one query per key. At the 2.7 ms per key of `partitions_trips_ordered` its 192,107 keys would take about nine minutes a trial.
 - **Composite keys.** `group_ordered` and `agg` take one expression, so the run count needs the predicate form and the group count is `select(a, b).distinct().count()`. `search_pattern_count` takes one partition column and has no composite case.
 - **`distinct` on a dictionary key** returns the payload without the key: the harness saves a result as an Arrow file, which cannot hold batches with different dictionaries.
 - **Validation cost is none.** `assume_sorted` checks nothing in either build (#500). `Setup` in the reports is opening, loading and declaring.
@@ -151,6 +154,12 @@ Nothing else moved by more than 11%. The largest are `groups_composite` and `key
 [`results/boundaries`](../benchmarks/crossver/results/boundaries) has the report of each run. `evidence.tar.xz` beside them has every raw sample, plan, diff and host record, 21 MB unpacked.
 [`boundary_runs.json`](../benchmarks/crossver/boundary_runs.json) has the digest of the archive, of each run and of its diagnostics, and the exact plan of
 each. `test_crossver_boundaries.py` checks the digests and makes the diffs and reports again from the files.
+
+**Two suite versions.** Version 1 compared the rows of a full partition with the input's and not which partition each was returned in, so a
+build that put rows under the wrong key would have passed. Version 2 returns that key with every row and checks it. `partitions` and `edges`,
+the two runs with a full partition, were measured again with version 2. The key column is part of their times: `partitions` took 4 to 11%
+longer than with version 1, of which a part can be noise between the two runs. The other five runs are of version 1, whose contracts for their workloads are the same. The harness
+compares two separate runs only if they have one suite digest, so the archive has the files of version 1 in `suite-1`.
 
 | Run | What it holds | Partitions | Processes beside more than one busy core |
 |---|---|--:|--:|
@@ -168,6 +177,7 @@ the first run, except `runs_events_original` at 8%, and every ratio to 0.3.0 is 
 
 ```bash
 mkdir b0 && tar -xJf benchmarks/crossver/results/boundaries/evidence.tar.xz -C b0
+cp -r b0/suite-1/. benchmarks/  # `events` is of version 1. `git restore benchmarks` takes this back.
 python benchmarks/crossver/cli.py run --like b0/events/run.json --out OUT
 python benchmarks/crossver/cli.py compare OUT/run.json --base-run b0/events/run.json --base main --candidate main
 ```
@@ -182,7 +192,14 @@ python benchmarks/crossver/order_replay.py --suite boundaries --issue 557 \
   --subject b0=commit:$B0 --subject b0-again=commit:$B0 --subject candidate=commit:SHA --out "$(mktemp -d)"
 ```
 
-`--issue` takes 557, 554, 560, 561, 235 and 648. All seven runs took 65 minutes here for three builds. Use `--cpus` on another host, or `--cpus none` where there is no affinity.
+| Issue | Runs that `--issue` selects |
+|---|---|
+| #557 | all seven |
+| #554, #648 | `events`, `trips`, `year` |
+| #560, #561 | all but `year` |
+| #235 | `events`, `trips` |
+
+All seven runs took 65 minutes here for three builds. Use `--cpus` on another host, or `--cpus none` where there is no affinity.
 
 If `main` changes what one of these queries means before #557 starts, B0 is stale: measure the new base with the same command and keep both.
 

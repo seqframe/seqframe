@@ -12,40 +12,40 @@ Times are medians. `Setup` opens the input and declares its order, loading inclu
 
 | Workload | Asks for | Answered by | Source | Setup ms | Wall ms | Million rows/s | First output ms | CPU/wall | Peak MiB | `main` / `v0.3.0` | Same build again |
 |---|---|---|---|--:|--:|--:|--:|--:|--:|---|---|
-| `runs_aba` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 3 | 63.7 | 1.2 | 0.0 | – | 1.04 | 92 | 0.38 (0.36–0.40) | 0.98 (0.94–1.03) |
-| `predicate_aba` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 3 | 55.7 | 2.3 | 0.0 | – | 0.96 | 90 | 2.10 (1.63–2.57) | 0.84 (0.67–1.02) |
-| `first_aba` | first row of each run | 1 plan | 1 / 3 | 41.8 | 3.3 | 0.0 | 3.3 | 1.00 | 93 | 1.00 (0.91–1.10) | 1.44 (0.92–1.96) |
-| `distinct_aba` | stable distinct | 2 plans | 1 / 3; 1 / ? | 62.2 | 2.8 | 0.0 | 2.8 | 1.01 | 91 | 1.50 (1.02–1.97) | 0.72 (0.52–0.92) |
-| `groups_aba` | global group count | 1 plan | 1 / 3 | 41.7 | 0.8 | 0.0 | – | 1.08 | 92 | 0.94 (0.86–1.01) | 1.04 (1.01–1.07) |
-| `keys_aba` | partition keys | 1 plan | 1 / 3 | 43.4 | 0.8 | 0.0 | – | 1.04 | 90 | 0.97 (0.96–0.98) | 1.03 (1.01–1.05) |
-| `pattern_aba` | pattern within runs | `parquet_pattern_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 3 | 43.1 | 0.5 | 0.0 | – | 1.01 | 92 | 0.97 (0.95–0.99) | 0.95 (0.93–0.97) |
-| `partitions_aba` | full partition | 4 plans | 3 × 1 / 3; 1 / 2 | 41.9 | 1.8 | 0.0 | 1.8 | 1.01 | 90 | 0.91 (0.88–0.94) | 1.00 (0.99–1.01) |
-| `runs_empty` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / ? | 42.4 | 0.9 | – | – | 0.99 | 92 | 0.31 (0.29–0.32) | 1.01 (0.96–1.05) |
-| `predicate_empty` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / ? | 66.5 | 1.8 | – | – | 1.00 | 89 | 2.39 (1.65–3.13) | 0.76 (0.51–1.00) |
-| `first_empty` | first row of each run | 1 plan | 1 / 1 | 41.2 | 2.7 | – | – | 1.00 | 91 | 0.96 (0.93–0.99) | 1.00 (1.00–1.01) |
-| `distinct_empty` | stable distinct | 2 plans | 1 / 1; 1 / ? | 41.8 | 1.7 | – | – | 1.03 | 90 | 0.83 (0.68–0.99) | 0.97 (0.95–0.99) |
-| `groups_empty` | global group count | 1 plan | 1 / ? | 53.0 | 0.6 | – | – | 1.01 | 91 | 1.08 (1.00–1.16) | 0.94 (0.84–1.04) |
-| `keys_empty` | partition keys | 1 plan | 1 / 1 | 41.2 | 0.6 | – | – | 1.01 | 89 | 0.98 (0.91–1.04) | 1.04 (1.03–1.05) |
-| `pattern_empty` | pattern within runs | `parquet_pattern_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 1 | 40.9 | 0.5 | – | – | 1.01 | 91 | 1.04 (1.02–1.06) | 1.02 (1.00–1.05) |
-| `partitions_empty` | full partition | 2 plans | 2 × 1 / 1 | 42.0 | 0.8 | – | – | 1.00 | 89 | 1.02 (1.02–1.02) | 0.97 (0.96–0.99) |
-| `runs_spanning` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 4 | 42.0 | 1.2 | 0.0 | – | 1.03 | 92 | 0.38 (0.38–0.39) | 1.03 (1.03–1.03) |
-| `predicate_spanning` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 4 | 41.8 | 1.6 | 0.0 | – | 1.03 | 90 | 1.61 (1.61–1.61) | 1.02 (1.02–1.03) |
-| `first_spanning` | first row of each run | 1 plan | 1 / 4 | 42.2 | 3.2 | 0.0 | 3.2 | 1.00 | 93 | 1.01 (1.00–1.02) | 1.04 (1.02–1.06) |
-| `distinct_spanning` | stable distinct | 2 plans | 1 / 4; 1 / ? | 41.8 | 1.9 | 0.0 | 1.9 | 1.05 | 91 | 1.02 (0.99–1.06) | 0.99 (0.92–1.07) |
-| `groups_spanning` | global group count | 1 plan | 1 / 4 | 41.3 | 0.8 | 0.0 | – | 1.08 | 92 | 1.02 (0.95–1.09) | 0.97 (0.93–1.01) |
-| `keys_spanning` | partition keys | 1 plan | 1 / 4 | 41.5 | 0.8 | 0.0 | – | 1.04 | 90 | 1.03 (0.99–1.06) | 1.01 (0.98–1.04) |
-| `pattern_spanning` | pattern within runs | `parquet_pattern_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 4 | 42.0 | 0.6 | 0.0 | – | 1.01 | 92 | 1.02 (1.00–1.03) | 1.04 (0.99–1.08) |
-| `partitions_spanning` | full partition | 3 plans | 2 × 1 / 4; 1 / 1 | 42.6 | 1.5 | 0.0 | 1.5 | 1.02 | 90 | 0.99 (0.97–1.00) | 1.00 (1.00–1.01) |
+| `runs_aba` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 3 | 42.1 | 1.3 | 0.0 | – | 1.03 | 92 | 0.36 (0.32–0.39) | 1.36 (1.35–1.37) |
+| `predicate_aba` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 3 | 42.9 | 1.6 | 0.0 | – | 1.01 | 90 | 1.40 (1.23–1.57) | 1.14 (0.98–1.30) |
+| `first_aba` | first row of each run | 1 plan | 1 / 3 | 52.8 | 4.2 | 0.0 | 4.1 | 1.03 | 93 | 1.25 (1.01–1.50) | 0.82 (0.63–1.00) |
+| `distinct_aba` | stable distinct | 2 plans | 1 / 3; 1 / ? | 51.5 | 2.8 | 0.0 | 2.8 | 1.02 | 91 | 1.47 (1.07–1.87) | 0.90 (0.52–1.28) |
+| `groups_aba` | global group count | 1 plan | 1 / 3 | 41.6 | 0.8 | 0.0 | – | 1.06 | 92 | 0.94 (0.86–1.01) | 0.95 (0.91–0.99) |
+| `keys_aba` | partition keys | 1 plan | 1 / 3 | 44.9 | 0.9 | 0.0 | – | 1.05 | 90 | 1.00 (0.69–1.31) | 1.04 (0.93–1.16) |
+| `pattern_aba` | pattern within runs | `parquet_pattern_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 3 | 43.8 | 0.9 | 0.0 | – | 1.01 | 92 | 1.55 (1.26–1.83) | 0.70 (0.57–0.83) |
+| `partitions_aba` | full partition | 4 plans | 3 × 1 / 3; 1 / 2 | 44.8 | 2.8 | 0.0 | 2.7 | 1.03 | 90 | 1.33 (1.22–1.43) | 0.86 (0.70–1.02) |
+| `runs_empty` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / ? | 45.7 | 0.9 | – | – | 1.00 | 91 | 0.29 (0.27–0.31) | 0.90 (0.77–1.04) |
+| `predicate_empty` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / ? | 49.3 | 1.3 | – | – | 1.00 | 90 | 1.68 (1.65–1.72) | 1.06 (0.91–1.21) |
+| `first_empty` | first row of each run | 1 plan | 1 / 1 | 43.3 | 2.9 | – | – | 1.00 | 91 | 1.06 (1.00–1.11) | 1.01 (0.91–1.12) |
+| `distinct_empty` | stable distinct | 2 plans | 1 / 1; 1 / ? | 42.8 | 1.7 | – | – | 1.06 | 90 | 0.99 (0.98–1.00) | 1.17 (1.02–1.31) |
+| `groups_empty` | global group count | 1 plan | 1 / ? | 47.6 | 0.6 | – | – | 1.01 | 91 | 0.99 (0.96–1.02) | 1.23 (1.05–1.40) |
+| `keys_empty` | partition keys | 1 plan | 1 / 1 | 42.4 | 0.6 | – | – | 1.01 | 89 | 1.00 (0.97–1.04) | 1.07 (1.00–1.14) |
+| `pattern_empty` | pattern within runs | `parquet_pattern_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 1 | 51.5 | 0.4 | – | – | 1.01 | 91 | 0.87 (0.82–0.92) | 0.97 (0.97–0.97) |
+| `partitions_empty` | full partition | 3 plans | 3 × 1 / 1 | 43.0 | 1.3 | – | – | 1.00 | 89 | 1.00 (0.77–1.23) | 0.92 (0.80–1.03) |
+| `runs_spanning` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 4 | 46.2 | 1.5 | 0.0 | – | 1.05 | 92 | 0.43 (0.35–0.51) | 0.80 (0.73–0.87) |
+| `predicate_spanning` | count of runs | `parquet_group_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 4 | 43.1 | 2.0 | 0.0 | – | 1.04 | 90 | 1.63 (1.62–1.65) | 1.02 (0.80–1.24) |
+| `first_spanning` | first row of each run | 1 plan | 1 / 4 | 44.1 | 3.6 | 0.0 | 3.6 | 1.02 | 93 | 1.10 (1.09–1.11) | 0.89 (0.86–0.91) |
+| `distinct_spanning` | stable distinct | 2 plans | 1 / 4; 1 / ? | 49.4 | 1.9 | 0.0 | 1.9 | 1.09 | 91 | 0.86 (0.85–0.88) | 1.13 (1.02–1.24) |
+| `groups_spanning` | global group count | 1 plan | 1 / 4 | 44.0 | 0.8 | 0.0 | – | 1.12 | 92 | 0.97 (0.92–1.01) | 1.01 (0.99–1.04) |
+| `keys_spanning` | partition keys | 1 plan | 1 / 4 | 46.4 | 0.8 | 0.0 | – | 1.13 | 90 | 1.08 (1.01–1.15) | 0.97 (0.88–1.06) |
+| `pattern_spanning` | pattern within runs | `parquet_pattern_count` not eligible: the table is not one local Parquet file; 1 plan | 1 / 4 | 43.4 | 0.6 | 0.0 | – | 1.01 | 92 | 0.99 (0.91–1.08) | 1.26 (1.25–1.28) |
+| `partitions_spanning` | full partition | 3 plans | 2 × 1 / 4; 1 / 1 | 44.0 | 1.7 | 0.0 | 1.7 | 1.03 | 90 | 1.01 (0.98–1.04) | 0.92 (0.92–0.92) |
 
 ## Runs against groups
 
 | Count of runs | Wall ms | Global group count, wall ms | Ratio |
 |---|--:|--:|---|
-| `runs_aba` | 1.2 | 0.8 | none: 3 runs, 2 groups |
-| `predicate_aba` | 2.3 | 0.8 | none: 3 runs, 2 groups |
+| `runs_aba` | 1.3 | 0.8 | none: 3 runs, 2 groups |
+| `predicate_aba` | 1.6 | 0.8 | none: 3 runs, 2 groups |
 | `runs_empty` | 0.9 | 0.6 | none: no rows |
-| `predicate_empty` | 1.8 | 0.6 | none: no rows |
-| `runs_spanning` | 1.2 | 0.8 | 1.51 |
-| `predicate_spanning` | 1.6 | 0.8 | 1.95 |
+| `predicate_empty` | 1.3 | 0.6 | none: no rows |
+| `runs_spanning` | 1.5 | 0.8 | 1.80 |
+| `predicate_spanning` | 2.0 | 0.8 | 2.37 |
 
-Other processes used more than one core beside 9 of the run's 144 processes, of all subjects, and at most 6.3.
+Other processes used more than one core beside 9 of the run's 144 processes, of all subjects, and at most 6.7.

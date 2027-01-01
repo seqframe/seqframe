@@ -199,10 +199,10 @@ python benchmarks/crossver/order_matrix.py OUT --out OUT/matrix.md
 ## `boundaries`: the consumers of ordered boundaries
 
 B0 of #602, measured on 2027-01-01: `main` at `8bf6645`, the same build again and `v0.3.0`, in seven runs of the `boundaries` suite on public and
-made-up inputs. All 1,134 processes gave the independent answer. What the numbers say is in
+made-up inputs. `partitions` and `edges` are of version 2 of the suite, the others of version 1. All 1,134 processes gave the independent answer. What the numbers say is in
 [BENCHMARK_BOUNDARIES.md](../../../docs/BENCHMARK_BOUNDARIES.md).
 
-Each directory has the report of one run. The raw samples, diagnostics, plans and diffs of all seven, and of a replay of `events`, are in
+Each directory has the report of one run. The raw samples, diagnostics, plans and diffs of all seven, and of a replay of `events`, and the files of suite version 1 are in
 `evidence.tar.xz`, because they are 21 MB unpacked. `test_crossver_boundaries.py` checks the archive against the digests in
 [`boundary_runs.json`](../boundary_runs.json) and makes the diffs and reports again from it.
 `edges` is there for its answers: 9 of its 144 processes ran beside more than one busy core, so do not read its times.
