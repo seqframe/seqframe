@@ -81,25 +81,18 @@ jobs:
             echo "No verdict: a step before it failed." >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      # A rebuilt commit can give another wheel, so the wheels are kept too.
-      - name: Collect the measured wheels
-        if: ${{ !cancelled() }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/wheels"
-          if [ -f "$RUNNER_TEMP/regression/builds.json" ]; then
-            jq -r '.. | .wheel_sha256? // empty' "$RUNNER_TEMP/regression/builds.json" | sort -u |
-              while read -r digest; do cp -r "$RUNNER_TEMP/store/wheels/$digest" "$RUNNER_TEMP/wheels/"; done
-          fi
-
       # With the attempt in the name, a re-run never stands in for this one.
-      - name: Upload the runs, the calibration and the verdicts
+      # A rebuilt commit or control can be another wheel, so the wheels are kept
+      # too. The store is this job's own and takes in every wheel before it is
+      # measured, so its directory of wheels is all of them and needs no list.
+      - name: Upload the runs, the calibration, the verdicts and the wheels
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: benchmark-regression-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/regression
-            ${{ runner.temp }}/wheels
+            ${{ runner.temp }}/store/wheels
             ${{ runner.temp }}/store/pending
             ${{ runner.temp }}/store/refused
           retention-days: 90

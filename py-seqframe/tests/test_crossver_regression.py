@@ -11,6 +11,7 @@ import argparse
 import copy
 import hashlib
 import json
+import re
 import shutil
 import sys
 import tarfile
@@ -831,6 +832,54 @@ def test_what_was_measured_is_kept_when_the_check_fails():
     assert upload["if"] == "${{ !cancelled() }}"
     assert upload["with"]["retention-days"] == "90"
     assert "github.run_attempt" in upload["with"]["name"]
+
+
+def test_every_wheel_that_is_measured_is_kept(tmp_path, monkeypatch):
+    """The controls' too, which no build record names. The job's own steps run here, without building or measuring."""
+    steps = workflow_steps(WORKFLOW)["regression"]
+    [step] = [s for s in steps if "regression_job.py" in s.get("run", "")]
+    [upload] = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact")]
+    store, out = (tmp_path / re.search(rf'--{option} "\$RUNNER_TEMP/([^"]+)"', step["run"])[1] for option in ("store", "out"))
+    built = {}
+
+    def build(store, repo, resolved, log, rustflags=None):
+        name = re.sub(r"\W+", "", f"{resolved['commit'][:8]}{rustflags or ''}")
+        if name not in built:  # As the build records have it: a second build could give another wheel.
+            built[name] = store.add_wheel(make_wheel(tmp_path / name / WHEEL, extensions=(f"seqframe_core.{name}.so",)))["wheel_sha256"]
+        return {"commit": resolved["commit"], "wheel_sha256": built[name]}
+
+    def command(arguments):
+        """Of the commands of the job, only ``run``, up to where it would measure."""
+        if "run" in arguments:
+            given = [text for option, text in zip(arguments, arguments[1:], strict=False) if option == "--subject"]
+            found = subjects.resolve_all(subjects.Store(store), tmp_path, given, print)
+            path = Path(arguments[arguments.index("--out") + 1], "run.json")
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({"subjects": {s["label"]: s for s in found}}))
+        return 0
+
+    monkeypatch.setattr(subjects, "resolve_commit", lambda repo, kind, value: {"commit": "c" * 40 if value == "HEAD" else value})
+    monkeypatch.setattr(subjects, "build", build)
+    monkeypatch.setattr(cli, "main", command)
+    monkeypatch.setattr(regression_job.Job, "check", lambda *_: (0, {}))
+    monkeypatch.setattr(regression_job.Job, "judge_controls", lambda *_: [])
+    options = {"candidate": "commit:HEAD", "base": None, "workload": None, "cpus": None}
+    job = regression_job.Job(argparse.Namespace(out=out, store=store, repo=tmp_path, **options))
+    job.build()
+    runs = job.calibrate()
+    job.judge(runs)
+    job.controls(runs)
+
+    # Pairs, since ``clean`` is the base in the run of another layout.
+    measured = {(label, s["wheel_sha256"]) for path in out.rglob("run.json") for label, s in saved(path)["subjects"].items()}
+    digests = {digest for _, digest in measured}
+    assert {label for label, _ in measured} == {"base", "base-again", *job.placements, "candidate", *regression_job.BUILDS}
+    assert len(digests) == 2 + len(job.placements) + len(regression_job.BUILDS)
+    kept = [Path(path.replace("${{ runner.temp }}", str(tmp_path))) for path in upload["with"]["path"].splitlines()]
+    wheels = [wheel for path in kept for wheel in path.rglob("*.whl")]
+    assert {hashlib.sha256(wheel.read_bytes()).hexdigest() for wheel in wheels} == digests
+    # And where ``run --like`` finds them, with the artifact's directory as the store.
+    assert {wheel.parent for wheel in wheels} == {store / "wheels" / digest for digest in digests}
 
 
 # --- The committed evidence ---------------------------------------------------

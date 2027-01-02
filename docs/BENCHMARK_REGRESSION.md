@@ -172,22 +172,26 @@ baseline in its description.
 - Promote when the baseline no longer builds or no longer answers the suite.
 - Never promote to turn a failed check green. Small regressions that each stay within the limit add up, and only an old baseline shows them.
 
-**Artifacts** are kept for 90 days, also when the check fails: every run with its raw samples, the calibration, diagnostics, verdicts
-and controls, the build records and the wheels. Copy what an issue relies on into the repository or a release before then.
+**Artifacts** are kept for 90 days, also when the check fails. `regression/` has every run with its raw samples, the calibration, diagnostics, verdicts,
+controls and build records. `store/wheels/` has every wheel that was measured, those of the controls included, each under the digest that the runs
+state for it. Copy what an issue relies on into the repository or a release before then.
 
 ```bash
-# The verdict again, from the runs of the artifact
-python benchmarks/crossver/cli.py check check/run.json --base base --again base-again --candidate candidate \
-  --calibration calibration-{1,2,3}/run.json --placed placed-32 --placed placed-64 --diagnostics check/diagnostics.json --out AGAIN
+RUN=ARTIFACT/regression   # where the artifact was unpacked
+# The verdict again, from its runs
+python benchmarks/crossver/cli.py check $RUN/check/run.json --base base --again base-again --candidate candidate \
+  --calibration $RUN/calibration-{1,2,3}/run.json --placed placed-32 --placed placed-64 --diagnostics $RUN/check/diagnostics.json --out AGAIN
 # The report of the limits again
-python benchmarks/crossver/cli.py calibrate calibration-{1,2,3}/run.json --base base --again base-again \
+python benchmarks/crossver/cli.py calibrate $RUN/calibration-{1,2,3}/run.json --base base --again base-again \
   --placed placed-32 --placed placed-64 --out AGAIN
+# The same wheels measured again, here those of the controls
+python benchmarks/crossver/cli.py --store ARTIFACT/store run --like $RUN/controls/run/run.json --out AGAIN-controls
 ```
 
-Name every run, as here. A pattern such as `calibration-*` would pass over one that is gone, and fewer than three give no limit.
+Name every calibration run, as here. A pattern such as `calibration-*` would pass over one that is gone, and fewer than three give no limit.
 
-To measure the same wheels again, put them into a store with `cli.py resolve x=wheel:PATH` and use
-[`run --like`](BENCHMARK_CROSS_VERSION.md#replaying).
+[`run --like`](BENCHMARK_CROSS_VERSION.md#replaying) takes each wheel from the store by its digest, and the unpacked `store` is one. The committed evidence of the local
+run has no wheels, so only its verdicts can be made again.
 
 ## When a check fails
 
