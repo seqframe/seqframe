@@ -76,8 +76,8 @@ JUDGED_ON = sorted({pattern.split("/")[1] for expected in (*BUILDS.values(), *IN
 
 
 def without_a_process(run: dict[str, Any], subject: str) -> dict[str, Any]:
-    """The run without the first process of a subject on ``group_sum``."""
-    gone = next(o for o in run["observations"] if (o["subject"], o["workload"]) == (subject, "group_sum"))
+    """The run without the first process of a subject on ``group_sum``. A build that could not be installed has none to lose."""
+    gone = next((o for o in run["observations"] if (o["subject"], o["workload"]) == (subject, "group_sum")), None)
     return {**run, "observations": [o for o in run["observations"] if o is not gone]}
 
 
@@ -92,14 +92,14 @@ def another_answer(o: dict[str, Any]) -> dict[str, Any]:
 
 
 def unmeasured(o: dict[str, Any]) -> dict[str, Any]:
-    """The slow build too fast for the clock in all blocks but the first."""
-    if o["subject"] != "slow" or o["block"] == 0:
+    """The slow build too fast for the clock in all blocks but the first. A process that crashed has no samples to change."""
+    if o["subject"] != "slow" or o["block"] == 0 or "samples" not in o:
         return {}
     return {"samples": {**o["samples"], "cpu_s": [0.0] * len(o["samples"]["cpu_s"])}}
 
 
 def deviations(expected: Expected, status: int, verdict: dict[str, Any]) -> list[str]:
-    """How a control was judged otherwise than it has to be."""
+    """How a control was judged otherwise than it has to be. Any verdict that ``check`` can write may come, an invalid one too."""
     found = []
     if (status, verdict["reason_code"]) != (expected.exit, expected.reason_code):
         found.append(f"exit {status} with {verdict['reason_code']}")
@@ -114,8 +114,12 @@ def deviations(expected: Expected, status: int, verdict: dict[str, Any]) -> list
             if not (place.split("/")[1].startswith(stems) and place.split("/")[2] in metrics)
         ]
     if expected.plans:
-        changed = [row["workload"] for row in verdict["plans"] if row["status"] == "plan_changed"]
-        if not changed or fnmatch.filter(changed, expected.plans) != changed:
+        # None when the runs could not be compared, and absent when an input could not be read.
+        plans = verdict.get("plans")
+        changed = [row["workload"] for row in plans or () if row["status"] == "plan_changed"]
+        if plans is None:
+            found.append("no plans were compared")
+        elif not changed or fnmatch.filter(changed, expected.plans) != changed:
             found.append(f"the plans that differ are those of {changed}")
     return found
 

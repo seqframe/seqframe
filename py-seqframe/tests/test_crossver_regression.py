@@ -726,6 +726,19 @@ def test_a_control_that_is_judged_otherwise_is_noticed():
         assert regression_job.deviations(plan, 0, {"reason_code": "no_regression", "problems": [], "plans": plans})
 
 
+@pytest.mark.parametrize(
+    "status, verdict",
+    [
+        (1, {"reason_code": "incompatible_inputs", "problems": [{"reason_code": "incompatible_inputs", "where": None}], "plans": None}),
+        (2, regression.unreadable(ValueError("cut short"))),
+    ],
+    ids=["incompatible", "unreadable"],
+)
+def test_a_plan_control_without_plans_is_a_deviation_and_no_crash(status, verdict):
+    found = regression_job.deviations(regression_job.BUILDS["plan"], status, verdict)
+    assert found == [f"exit {status} with {verdict['reason_code']}", "no plans were compared"]
+
+
 @pytest.fixture
 def job(tmp_path, monkeypatch, capsys):
     """Run the job up to its first build, which is where hours of work would start."""
@@ -951,6 +964,74 @@ def test_the_committed_controls_are_judged_again_as_they_should_be(evidence, tmp
     for file in ("controls.json", "controls.md"):
         assert (out / "controls" / file).read_bytes() == (archived / file).read_bytes()
     assert (EVIDENCE / "job" / "controls.md").read_bytes() == (archived / "controls.md").read_bytes()
+
+
+def another_kernel(run):
+    run["host"]["kernel"] = "Linux 0.0"
+
+
+def slow_crashes(run):
+    """Every process of the slow build on ``group_sum`` failed, so none has samples."""
+    for o in run["observations"]:
+        if (o["subject"], o["workload"]) == ("slow", "group_sum"):
+            for key in record.MEASURED.keys() - record.PLACE.keys():
+                o.pop(key, None)
+            o.update(status="execution_failure", reason="it crashed")
+
+
+def clean_cannot_be_installed(run):
+    clean, broken = (run["subjects"][label] for label in ("clean", "dependencies"))
+    for key in clean.keys() - broken.keys():
+        del clean[key]
+    clean.update(status=broken["status"], reason=broken["reason"])
+    run["observations"] = [o for o in run["observations"] if o["subject"] != "clean"]
+
+
+@pytest.mark.parametrize(
+    "change, observed, unexpected",
+    [
+        (another_kernel, True, {"plan": "exit 1 with incompatible_inputs; no plans were compared"}),
+        (another_kernel, False, {"plan": "exit 2 with unreadable_input; no plans were compared"}),
+        (slow_crashes, True, {"slow": "exit 1 with infra_failure", "unmeasured-blocks": "exit 1 with infra_failure"}),
+        (clean_cannot_be_installed, True, {"clean": "exit 1 with infra_failure", "incomplete-run": "exit 1 with infra_failure"}),
+    ],
+    ids=["incompatible", "unreadable", "crashed", "not-installed"],
+)
+def test_controls_that_cannot_be_judged_still_end_in_a_report(evidence, tmp_path, monkeypatch, change, observed, unexpected):
+    """The whole job on the archived runs, with a change to that of the controls. Only what builds and measures is left out."""
+    archived, out = evidence / "job", tmp_path / "job"
+    runs = [archived / f"calibration-{i}" / "run.json" for i in (1, 2, 3)]
+
+    def controls(job, calibration):
+        for name in ("run", "incompatible"):
+            shutil.copytree(archived / "controls" / name, out / "controls" / name)
+        path = out / "controls" / "run" / "run.json"
+        run = saved(path)
+        change(run)
+        path.write_text(json.dumps(run))
+        if observed:  # The diagnostics are of the changed run. Otherwise they are of another, which ``check`` cannot use.
+            found = saved(path.with_name("diagnostics.json"))
+            found["run_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+            path.with_name("diagnostics.json").write_text(json.dumps(found))
+        return job.judge_controls(path, out / "controls" / "incompatible" / "run.json", calibration)
+
+    def judge(job, calibration):
+        shutil.copytree(archived / "check", out / "check")
+        shutil.copy(EVIDENCE / "job" / "verdict.md", out / "check")
+        shutil.copy(EVIDENCE / "job" / "calibration.md", out)
+        return 0
+
+    for name, step in {"build": lambda job: out.mkdir(), "calibrate": lambda job: runs, "judge": judge, "controls": controls}.items():
+        monkeypatch.setattr(regression_job.Job, name, step)
+    assert regression_job.main(["--controls", "--out", str(out), "--store", str(tmp_path / "store")]) == 2
+
+    rows = {row["control"]: row for row in saved(out / "controls" / "controls.json")}
+    assert list(rows) == [*regression_job.BUILDS, *regression_job.INPUTS]
+    summary = (out / "summary.md").read_text()
+    assert summary.startswith("**Do not use this verdict.**") and (out / "controls" / "controls.md").read_text() in summary
+    for name, why in unexpected.items():
+        assert "; ".join(rows[name]["deviations"]).startswith(why)
+        assert f"**no**: {why}" in summary and name in summary.splitlines()[0]
 
 
 def lose_observations(run):
