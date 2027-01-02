@@ -72,16 +72,18 @@ no other placement was measured, or if any block of the calibration gave no rati
 ratio is shown and never fails the check. If nothing could be calibrated, the verdict is
 `advisory` and not `pass`.
 
-**Limits are used only between runs that could be compared.** What two runs must have in common is decided in one place,
-`mismatches` in `compare.py`, for [`cli.py compare`](BENCHMARK_CROSS_VERSION.md), `calibrate` and `check` alike: the suite, the locked dependencies, the
-machine, the Python and packages the builds were measured with, the engine layout and the data of each workload. `calibrate` refuses runs that differ in any of it,
-and `check` judges nothing by limits from another environment. Both also need the same number of blocks. [Another store](BENCHMARK_CROSS_VERSION.md#peak-rss-and-storage), or one that is not
+**`check` makes the limits itself, from the calibration runs.** It takes their `run.json` files and no summary of them. `calibration.json` and
+`calibration.md`, which `calibrate` writes, are reports: no verdict reads them. A calibration run that is missing, damaged or not
+whole ends the check with `unreadable_input`, so lost evidence cannot turn a regression into an advisory. A workload that the calibration runs did not
+measure is new, and advisory.
+
+**Limits are used only between runs that can be compared.** [`compare`](BENCHMARK_CROSS_VERSION.md) decides that, on the baseline of both: for every two calibration
+runs, and for each of them with the checked run. Where it refuses a ratio because of what the two runs are, no limit holds either. It refuses one for another suite, machine, Python or
+dependency, engine layout or data, and for answers that contradict each other (within a workload's float tolerance, different results do not). Calibration runs that differ so are
+`unreadable_input`, and a checked run that does is `incompatible_inputs`. The regression check adds only what a limit needs and a ratio does not:
+the same number of blocks and the same baseline wheel. [Another store](BENCHMARK_CROSS_VERSION.md#peak-rss-and-storage), or one that is not
 known, moves the peak RSS alone. Calibration runs that differ in it give no limit for the peak RSS. A checked run that differs in it is `incompatible_inputs` for
 each calibrated peak RSS, and its timings are still judged.
-
-**A calibration states what it covers**: those conditions, with its lanes and workloads, apart from
-the limits. `check` refuses one that lacks a workload it states or a block of its evidence, so a damaged calibration cannot turn a
-regression into an advisory. A workload of the run that the calibration never stated is new, and advisory.
 
 The pilot's 3% and 5% ([BENCHMARK_AUTORESEARCH.md](BENCHMARK_AUTORESEARCH.md)) and the 20% once
 suggested for CI are not used anywhere here.
@@ -89,21 +91,22 @@ suggested for CI are not used anywhere here.
 ## The verdict
 
 A metric regressed if its ratio, the median over the blocks, is beyond the limit **and** every block is slower or larger than
-the baseline's. A candidate that is merely no faster passes.
+the baseline's. A candidate that is merely no faster passes. That needs the ratio of every planned block, for the candidate and for the baseline against itself.
+If one is missing, as when a CPU time is too short for the clock, a metric with a limit is `missing_metrics`, whatever the other blocks say.
 
 `verdict.json` and `verdict.md` hold the decision, every ratio with its limit, and the digests of the run and
-the calibration it came from. The first row that applies decides, and `problems` lists the others too:
+the calibration runs it came from. The first row that applies decides, and `problems` lists the others too:
 
 | `reason_code` | Verdict | Exit | Meaning |
 |---|---|---|---|
-| `unreadable_input` | invalid | 2 | A file is missing, damaged, edited or incomplete, or an option is wrong |
+| `unreadable_input` | invalid | 2 | A file is missing or damaged, a calibration run is incomplete, the calibration runs cannot be compared with each other, or an option is wrong |
 | `incompatible_inputs` | invalid | 1 | The run [could not be compared](#how-a-limit-is-measured) with those of the calibration, or has another baseline. `problems` says what differs and, if it is the store, that only the peak RSS was not judged |
 | `invalid_baseline` | invalid | 1 | The baseline failed or gave a wrong result |
 | `correctness_failure` | fail | 1 | The candidate gave a wrong result |
 | `infra_failure` | fail | 1 | The candidate crashed, timed out or could not be installed |
 | `missing_workloads` | fail | 1 | A calibrated workload was not measured |
 | `unvalidated_workload` | fail | 1 | The candidate no longer answers a calibrated workload's question, or its record is incomplete |
-| `missing_metrics` | fail | 1 | A calibrated metric has no ratio |
+| `missing_metrics` | fail | 1 | A calibrated metric lacks the ratio of a block, for the candidate or for the baseline against itself |
 | `performance_regression` | fail | 1 | The median of the block ratios is beyond the limit, and every block is above 1. A single block may be within the limit |
 | `budget_exceeded` | fail | 1 | Beyond an [approved budget](#approved-budgets) |
 | `noisy_run` | invalid | 1 | The baseline is beyond its own limit, the blocks disagree, or the noise is larger than a budget |
@@ -132,8 +135,10 @@ request that adds one, compare it with its parent on a workload that exercises i
 
 ```bash
 python benchmarks/crossver/cli.py check DIR/run.json --base parent --again parent-again --candidate feature \
-  --calibration DIR/calibration.json --budget M4-rolling-sum=rolling_sum --out DIR
+  --calibration DIR/calibration-{1,2,3}/run.json --placed placed-32 --placed placed-64 --budget M4-rolling-sum=rolling_sum --out DIR
 ```
+
+The calibration runs have the baseline under the same two labels as the checked run.
 
 The budget then replaces the limit on wall time for that workload. It is held against the ratio of the median times over all trials,
 which is how Deliverable U states it. Everything else, the noise of the baseline included, is the median of the ratios of
@@ -171,13 +176,15 @@ baseline in its description.
 and controls, the build records and the wheels. Copy what an issue relies on into the repository or a release before then.
 
 ```bash
-# The verdict again, from the files of the artifact
+# The verdict again, from the runs of the artifact
 python benchmarks/crossver/cli.py check check/run.json --base base --again base-again --candidate candidate \
-  --calibration calibration.json --diagnostics check/diagnostics.json --out AGAIN
-# The limits again, from the calibration runs
-python benchmarks/crossver/cli.py calibrate calibration-*/run.json --base base --again base-again \
+  --calibration calibration-{1,2,3}/run.json --placed placed-32 --placed placed-64 --diagnostics check/diagnostics.json --out AGAIN
+# The report of the limits again
+python benchmarks/crossver/cli.py calibrate calibration-{1,2,3}/run.json --base base --again base-again \
   --placed placed-32 --placed placed-64 --out AGAIN
 ```
+
+Name every run, as here. A pattern such as `calibration-*` would pass over one that is gone, and fewer than three give no limit.
 
 To measure the same wheels again, put them into a store with `cli.py resolve x=wheel:PATH` and use
 [`run --like`](BENCHMARK_CROSS_VERSION.md#replaying).
@@ -188,9 +195,9 @@ Start with `reason_code` in the job summary.
 
 1. **The summary says not to use the verdict.** A control was not judged as it should be, so the check could not have been trusted to notice a fault either.
    Look at that control first. `clean` with `noisy_run` means a busy machine: run it again.
-2. **`unreadable_input`, or no verdict.** A step before the check failed. Read its log; nothing was decided.
+2. **`unreadable_input`, or no verdict.** An input cannot be used, or a step before the check failed. Read `problems` or the log; nothing was decided.
 3. **`incompatible_inputs`.** `problems` names what differs. Calibrate again on this machine, with this Python and this store. The reason comes before all others, so look in `problems`
-   for a wrong result or a regression too.
+   for a wrong result or a regression too. If the answers contradict each other, one of the two runs has a wrong one: find out which before you calibrate again.
 4. **`correctness_failure` or `infra_failure`.** Stop looking at timings. Find out why the result is wrong, and treat a silent wrong
    result as a [release blocker](reference/limitations.md) (#321).
 5. **`invalid_baseline`, `unvalidated_workload`.** Did an API change on purpose? Then the suite needs an adapter or a new contract, and perhaps the baseline
@@ -212,7 +219,7 @@ Measured on 2027-01-01 in an LXC container on an i7-8700K that it shares with ot
 `regression_job.py`, which is also what the workflow runs. Of its 1,059 processes, 19 ran beside more than one busy core. The
 files are in [`crossver/results/regression`](../benchmarks/crossver/results/README.md#regression-the-scheduled-check-and-its-controls),
 and `test_crossver_regression.py` makes the limits and verdicts again from them. The limits and verdicts were written again from the same raw
-runs when their format changed in review. No number or decision changed.
+runs when the format and the controls of inputs changed in review. No limit, ratio or decision about a build changed.
 
 **Noise.** [The calibration](../benchmarks/crossver/results/regression/job/calibration.md) of `8bf6645` gave 36 limits, from 1.058 to 1.805 with a median
 of 1.213. Peak RSS mostly has the narrowest, and wall and CPU time of the 10,000-row workloads have the widest. So on this machine the check finds
@@ -231,9 +238,12 @@ any workload that takes twice as long, and hardly any that takes 10% longer.
 | `plan` | a filter that every row meets | pass, with two changed plans listed |
 | `wrong` | other rows | `correctness_failure` |
 | `dependencies` | cannot be installed | `infra_failure` |
-| `missing-run`, `truncated-run`, `edited-calibration` | the files | `unreadable_input`, exit 2 |
+| `missing-run`, `truncated-run` | the file of the run | `unreadable_input`, exit 2 |
+| `missing-calibration`, `truncated-calibration`, `incomplete-calibration` | the file of one calibration run, or one process in it | `unreadable_input`, exit 2 |
 | `incomplete-run` | one process is missing | `unvalidated_workload` |
 | `incompatible-run` | another batch size and number of blocks | `incompatible_inputs` |
+| `other-answer` | every build gives a result that the calibration runs contradict | `incompatible_inputs` |
+| `unmeasured-blocks` | `slow` again, without a CPU time in three of four blocks | `missing_metrics` |
 | `uncalibrated` | `slow` again, with one calibration run | advisory, exit 0 |
 
 The `plan` control is not free: its filter costs 1.05 to 1.11 times the time, which is inside the noise.

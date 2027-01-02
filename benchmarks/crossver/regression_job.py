@@ -19,6 +19,7 @@ import fnmatch
 import json
 import shutil
 import sys
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -55,19 +56,46 @@ BUILDS = {
     "wrong": Expected(1, "correctness_failure", ("*/filter_project", "*/filter_project_10k")),
     "dependencies": Expected(1, "infra_failure", ("*/filter_project",)),
 }
-# Controls that are inputs, made from the run and the calibration of the others.
+# Controls that are inputs, made from the run and the calibration runs of the others.
 INPUTS = {
     "missing-run": Expected(2, regression.UNREADABLE),
     "truncated-run": Expected(2, regression.UNREADABLE),
-    "edited-calibration": Expected(2, regression.UNREADABLE),
+    "missing-calibration": Expected(2, regression.UNREADABLE),
+    "truncated-calibration": Expected(2, regression.UNREADABLE),
+    "incomplete-calibration": Expected(2, regression.UNREADABLE),
     "incomplete-run": Expected(1, "unvalidated_workload", ("*/group_sum",)),
     "incompatible-run": Expected(1, "incompatible_inputs"),
+    "other-answer": Expected(1, "incompatible_inputs"),
+    "unmeasured-blocks": Expected(1, "missing_metrics", ("*/group_sum/cpu_s",)),
     # The slow build again, where the noise is not known well enough.
     "uncalibrated": Expected(0, "advisory_only"),
 }
 
 # The workloads that the controls are judged on. ``Job.controls`` makes its inputs from these too.
 JUDGED_ON = sorted({pattern.split("/")[1] for expected in (*BUILDS.values(), *INPUTS.values()) for pattern in expected.hits})
+
+
+def without_a_process(run: dict[str, Any], subject: str) -> dict[str, Any]:
+    """The run without the first process of a subject on ``group_sum``."""
+    gone = next(o for o in run["observations"] if (o["subject"], o["workload"]) == (subject, "group_sum"))
+    return {**run, "observations": [o for o in run["observations"] if o is not gone]}
+
+
+def with_changed(run: dict[str, Any], workload: str, change: Callable[[dict[str, Any]], dict[str, Any]]) -> dict[str, Any]:
+    """The run with every process on a workload changed."""
+    return {**run, "observations": [{**o, **change(o)} if o["workload"] == workload else o for o in run["observations"]]}
+
+
+def another_answer(o: dict[str, Any]) -> dict[str, Any]:
+    """Another digest for each result. Every build and the reference still agree, so only another run can contradict it."""
+    return {"results": [{**r, "sha256": r["sha256"][::-1]} for r in o["results"]]} if "results" in o else {}
+
+
+def unmeasured(o: dict[str, Any]) -> dict[str, Any]:
+    """The slow build too fast for the clock in all blocks but the first."""
+    if o["subject"] != "slow" or o["block"] == 0:
+        return {}
+    return {"samples": {**o["samples"], "cpu_s": [0.0] * len(o["samples"]["cpu_s"])}}
 
 
 def deviations(expected: Expected, status: int, verdict: dict[str, Any]) -> list[str]:
@@ -128,9 +156,17 @@ class Job:
         self.command("run", *self.plan(**changed), *given, "--out", self.out / name)
         return self.out / name / "run.json"
 
-    def check(self, run: Path, candidate: str, calibration: Path, out: Path, *more: str | Path) -> tuple[int, dict[str, Any]]:
-        labels = ("--base", BASE, "--again", AGAIN, "--candidate", candidate)
-        status = self.command("check", run, *labels, "--calibration", calibration, "--out", out, *more, allowed=(0, 1, 2))
+    @property
+    def placements(self) -> dict[str, int]:
+        """The label of each other placement and its power of two."""
+        return {f"placed-{2**power}": power for power in self.policy["placements"]}
+
+    def noise_of(self, calibration: Sequence[Path]) -> list[str | Path]:
+        return [*calibration, "--base", BASE, "--again", AGAIN, *(text for label in self.placements for text in ("--placed", label))]
+
+    def check(self, run: Path, candidate: str, calibration: Sequence[Path], out: Path, *more: str | Path) -> tuple[int, dict[str, Any]]:
+        given = ("--candidate", candidate, "--calibration", *self.noise_of(calibration))
+        status = self.command("check", run, *given, "--out", out, *more, allowed=(0, 1, 2))
         return status, json.loads((out / "verdict.json").read_text())
 
     # --- The steps ---
@@ -141,9 +177,8 @@ class Job:
         resolved = subjects.resolve_commit(self.args.repo, "commit", commit)
         self.base = f"commit:{resolved['commit']}"
         records = {BASE: subjects.build(self.store, self.args.repo, resolved, cli.log)}
-        for power in self.policy["placements"]:
+        for label, power in self.placements.items():
             # Every function starts at a multiple of 2**power bytes, so the code is the same and its addresses are not.
-            label = f"placed-{2**power}"
             flags = f"-C llvm-args=-align-all-functions={power}"
             records[label] = subjects.build(self.store, self.args.repo, resolved, cli.log, flags)
             self.placed[label] = f"wheel-sha256:{records[label]['wheel_sha256']}"
@@ -153,51 +188,61 @@ class Job:
         self.out.mkdir(parents=True, exist_ok=True)
         output.write_new({self.out / "builds.json": output.to_json(records)})
 
-    def calibrate(self) -> Path:
+    def calibrate(self) -> list[Path]:
         builds = {BASE: self.base, AGAIN: self.base, **self.placed}
         runs = [self.measure(f"calibration-{i + 1}", builds) for i in range(self.policy["calibration_runs"])]
-        placed = [text for label in self.placed for text in ("--placed", label)]
-        self.command("calibrate", *runs, "--base", BASE, "--again", AGAIN, *placed, "--out", self.out)
-        # The control of a noise that is not known well enough.
-        self.command("calibrate", runs[0], "--base", BASE, "--again", AGAIN, *placed, "--out", self.out / "one-run")
-        return self.out / "calibration.json"
+        self.command("calibrate", *self.noise_of(runs), "--out", self.out)
+        return runs
 
-    def judge(self, calibration: Path) -> int:
+    def judge(self, calibration: Sequence[Path]) -> int:
         run = self.measure("check", {BASE: self.base, AGAIN: self.base, CANDIDATE: self.candidate})
         self.command("diagnose", run, "--out", run.parent)
         status, _ = self.check(run, CANDIDATE, calibration, run.parent, "--diagnostics", run.parent / "diagnostics.json")
         return status
 
-    def controls(self, calibration: Path) -> list[dict[str, Any]]:
+    def controls(self, calibration: Sequence[Path]) -> list[dict[str, Any]]:
         good = self.store.wheel_path(subjects.resolve(self.store, self.args.repo, f"{BASE}={self.base}", cli.log)["wheel_sha256"])
-        root, wheels = self.out / "controls", self.store.root / "tmp" / f"controls-{self.out.name}"
+        wheels = self.store.root / "tmp" / f"controls-{self.out.name}"
         shutil.rmtree(wheels, ignore_errors=True)
         made = {**faults.controls(good, wheels), "dependencies": faults.make(good, wheels / "faults")["dependencies"]}
         builds = {BASE: self.base, AGAIN: self.base, **{name: f"wheel:{made[name]}" for name in BUILDS}}
         run = self.measure("controls/run", builds)
         shutil.rmtree(wheels)
         self.command("diagnose", run, "--out", run.parent)
-        observed = ("--diagnostics", run.parent / "diagnostics.json")
-
-        inputs = root / "inputs"
-        inputs.mkdir()
-        saved = json.loads(run.read_text())
-        (inputs / "truncated-run.json").write_bytes(run.read_bytes()[: run.stat().st_size // 2])
-        gone = next(o for o in saved["observations"] if (o["subject"], o["workload"]) == ("clean", "group_sum"))
-        incomplete = {**saved, "observations": [o for o in saved["observations"] if o is not gone]}
-        (inputs / "incomplete-run.json").write_bytes(output.to_json(incomplete))
-        edited = json.loads(calibration.read_text())
-        next(iter(edited["cells"].values()))["group_sum"]["wall_s"]["limit"] = 9.0
-        (inputs / "edited-calibration.json").write_bytes(output.to_json(edited))
         again = {BASE: self.base, AGAIN: self.base, "clean": self.base}
         other = self.measure("controls/incompatible", again, workloads=["group_sum"], batch_size=1024, blocks=1)
-        given: dict[str, tuple[Path, str, Path]] = {
+        return self.judge_controls(run, other, calibration)
+
+    def judge_controls(self, run: Path, other: Path, calibration: Sequence[Path]) -> list[dict[str, Any]]:
+        """Judge the builds in ``run`` and the inputs made here. ``other`` is a run of another layout. Nothing is measured."""
+        root = self.out / "controls"
+        observed = ("--diagnostics", run.parent / "diagnostics.json")
+        inputs = root / "inputs"
+        inputs.mkdir()
+        saved, noise = (json.loads(path.read_text()) for path in (run, calibration[1]))
+
+        def truncated(name: str, whole: Path) -> Path:
+            (inputs / name).write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
+            return inputs / name
+
+        def written(name: str, changed: dict[str, Any]) -> Path:
+            (inputs / name).write_bytes(output.to_json(changed))
+            return inputs / name
+
+        def spoiled(instead: Path) -> list[Path]:
+            return [calibration[0], instead, *calibration[2:]]
+
+        given: dict[str, tuple[Path, str, Sequence[Path]]] = {
             "missing-run": (inputs / "no-such-run.json", "clean", calibration),
-            "truncated-run": (inputs / "truncated-run.json", "clean", calibration),
-            "edited-calibration": (run, "slow", inputs / "edited-calibration.json"),
-            "incomplete-run": (inputs / "incomplete-run.json", "clean", calibration),
+            "truncated-run": (truncated("truncated-run.json", run), "clean", calibration),
+            "missing-calibration": (run, "slow", spoiled(inputs / "no-such-calibration.json")),
+            "truncated-calibration": (run, "slow", spoiled(truncated("truncated-calibration.json", calibration[1]))),
+            "incomplete-calibration": (run, "slow", spoiled(written("incomplete-calibration.json", without_a_process(noise, BASE)))),
+            "incomplete-run": (written("incomplete-run.json", without_a_process(saved, "clean")), "clean", calibration),
             "incompatible-run": (other, "clean", calibration),
-            "uncalibrated": (run, "slow", self.out / "one-run" / "calibration.json"),
+            "other-answer": (written("other-answer.json", with_changed(saved, "filter_project", another_answer)), "clean", calibration),
+            "unmeasured-blocks": (written("unmeasured-blocks.json", with_changed(saved, "group_sum", unmeasured)), "slow", calibration),
+            "uncalibrated": (run, "slow", calibration[:1]),
         }
         rows = []
         for name, expected in {**BUILDS, **INPUTS}.items():
@@ -230,7 +275,7 @@ class Job:
         self.build()
         calibration = self.calibrate()
         status = self.judge(calibration)
-        parts = [self.out / "check" / "verdict.md", calibration.with_suffix(".md")]
+        parts = [self.out / "check" / "verdict.md", self.out / "calibration.md"]
         failed: list[str] = []
         if self.args.controls:
             failed = [row["control"] for row in self.controls(calibration) if row["deviations"]]

@@ -13,7 +13,7 @@ subjects that contradict each other have no ratio between them.
 from __future__ import annotations
 
 from statistics import median
-from typing import Any, NamedTuple
+from typing import Any
 
 from .api import PACKAGES
 from .record import (
@@ -91,7 +91,7 @@ def side(run: Run, label: str, lane: str, workload: str) -> dict[str, Any]:
 def environment(run: Run) -> dict[str, Any]:
     """Everything of a run but its data and its builds that must be equal for timings to be comparable.
 
-    Storage is not here: with warm caches it moves the peak RSS alone (``mismatches``).
+    Storage is not here: with warm caches it moves the peak RSS alone (``storage_of``).
     """
     return {
         "suite": [run["suite"]["id"], run["suite"]["version"]],
@@ -110,6 +110,28 @@ def storage_of(run: Run, place: str) -> dict[str, Any]:
     """
     storage = (run["host"].get("storage") or {}).get(place) or {}
     return {f"{place} {name}": storage.get(name) for name in ("filesystem", "block_bytes")}
+
+
+def judge_peak(base_run: Run, candidate_run: Run, workload: str) -> tuple[bool, list[str]]:
+    """Whether two builds may have a peak RSS ratio for a workload, and what to say of it.
+
+    The pages of the installed libraries that a process maps count towards its
+    RSS, and the filesystem decides how many a fault maps. So the store has to
+    be known to be alike, in one run too: its builds can be installed in
+    different places. A build reads its data into memory of its own, which no
+    filesystem changes, so another dataset cache is only worth a remark.
+    """
+    one_run = base_run.sha256 == candidate_run.sha256
+    if one_run and "storage" not in base_run["host"]:
+        return True, []  # Nothing was looked at, so nothing speaks against the one store the builds were in.
+    store, cache = (
+        differences(storage_of(base_run, place), storage_of(candidate_run, place)) for place in ("store", "dataset_cache")
+    )
+    reasons = [f"no peak RSS ratio: {why}" for why in store]
+    read = base_run["suite"]["workloads"][workload]["dataset"]
+    if not store and not one_run and base_run["suite"]["datasets"][read]["origin"] == "catalog":
+        reasons += [f"the peak RSS ratio assumes that no build maps its input: {why}" for why in cache]
+    return not store, reasons
 
 
 def dataset_of(run: Run, workload: str) -> dict[str, Any]:
@@ -141,95 +163,18 @@ def differences(base: dict[str, Any], candidate: dict[str, Any]) -> list[str]:
     return found
 
 
-def conditions(run: Run, label: str) -> dict[str, Any]:
-    """Everything but the build that a result of ``label`` depends on. ``mismatches`` compares two of these.
-
-    This is the only list of it, and plain JSON, so that what is kept of a run
-    without the run itself, such as a calibration (#600), is held to the same rule.
-    """
-    subject, plan = run.subject(label), run["plan"]
-    interpreter = subject.get("interpreter")
-    datasets = {w: run["suite"]["datasets"][run["suite"]["workloads"][w]["dataset"]] for w in plan["workloads"]}
-    return {
-        "run": run.sha256,
-        "measured": subject["status"] == READY,
-        "environment": environment(run),
-        # Every process of a build without one died.
-        "interpreter": interpreter and {f"interpreter.{k}": v for k, v in interpreter.items()},
-        "lanes": {lane: pinned_layout(run, lane) for lane in plan["lanes"]},
-        "workloads": {w: dataset_of(run, w) for w in plan["workloads"]},
-        "storage_recorded": "storage" in run["host"],
-        "store": storage_of(run, "store"),
-        "dataset_cache": {w: storage_of(run, "dataset_cache") for w, d in datasets.items() if d["origin"] == "catalog"},
-    }
-
-
-def are_conditions(value: Any) -> bool:
-    """Whether a value read from a file has the form of ``conditions``. What it lacks inside counts as not recorded."""
-    flat, nested = ("environment", "store"), ("lanes", "workloads", "dataset_cache")
-    return (
-        isinstance(value, dict)
-        and value.keys() == {"run", "measured", "interpreter", "storage_recorded", *flat, *nested}
-        and isinstance(value["run"], str)
-        and all(isinstance(value[name], bool) for name in ("measured", "storage_recorded"))
-        and (value["interpreter"] is None or isinstance(value["interpreter"], dict))
-        and all(isinstance(value[name], dict) for name in (*flat, *nested))
-        and all(isinstance(part, dict) for name in nested for part in value[name].values())
-    )
-
-
-class Mismatches(NamedTuple):
-    """Why results made under two conditions may not be compared, by how much of them that concerns."""
-
-    everywhere: list[str]
-    lanes: dict[str, list[str]]
-    workloads: dict[str, list[str]]
-    # By metric: these alone have no ratio.
-    withheld: dict[str, list[str]]
-    # By workload: what the ratios that are given take for granted.
-    remarks: dict[str, list[str]]
-
-    def of(self, lane: str, workload: str) -> list[str]:
-        """Why one workload in one lane has no ratio at all."""
-        return [*self.everywhere, *self.lanes[lane], *self.workloads[workload]]
-
-    def all(self) -> list[str]:
-        """All but ``withheld``, each once. Only lanes and workloads that both sides have are looked at."""
-        parts = ((name, why) for group in (self.lanes, self.workloads) for name, found in group.items() for why in found)
-        return [*self.everywhere, *(f"{name}: {why}" for name, why in parts)]
-
-
-def mismatches(base: dict[str, Any], candidate: dict[str, Any]) -> Mismatches:
-    """How two ``conditions`` differ. The one rule for what may be compared, within a run and across runs.
-
-    The builds of one run share all but the interpreter.
-
-    The pages of the installed libraries that a process maps count towards its
-    RSS, and the filesystem decides how many a fault maps. So the store has to
-    be known to be alike, in one run too: its builds can be installed in
-    different places. A build reads its data into memory of its own, which no
-    filesystem changes, so another dataset cache is only worth a remark.
-    """
-    one_run = base["run"] == candidate["run"]
-    everywhere = []
-    if base["measured"] and candidate["measured"]:  # Or there is no result, which is what the comparison then says.
-        everywhere += [] if one_run else differences(base["environment"], candidate["environment"])
-        if base["interpreter"] is not None and candidate["interpreter"] is not None:
-            everywhere += differences(base["interpreter"], candidate["interpreter"])
-    lanes, workloads = (
-        {name: differences(known, candidate[group][name]) for name, known in base[group].items() if name in candidate[group]}
-        for group in ("lanes", "workloads")
-    )
-    store = []
-    if not one_run or base["storage_recorded"]:  # Or nothing was looked at, so nothing speaks against the one store of the run.
-        store = [f"no peak RSS ratio: {why}" for why in differences(base["store"], candidate["store"])]
-    remarks = {}
-    if not store and not one_run:
-        for workload in workloads:
-            if workload in base["dataset_cache"]:
-                cache = differences(base["dataset_cache"][workload], candidate["dataset_cache"].get(workload, {}))
-                remarks[workload] = [f"the peak RSS ratio assumes that no build maps its input: {why}" for why in cache]
-    return Mismatches(everywhere, lanes, workloads, {"peak_rss_bytes": store} if store else {}, remarks)
+def mismatches_of(base_run: Run, base: dict[str, Any], candidate_run: Run, candidate: dict[str, Any]) -> list[str]:
+    """How the environments two builds were measured in differ. Those of one run share all but the interpreter."""
+    if base["status"] != READY or candidate["status"] != READY:
+        return []  # At least one was never measured, which is what the comparison then says.
+    found = []
+    if base_run.sha256 != candidate_run.sha256:
+        found += differences(environment(base_run), environment(candidate_run))
+    # Every process of a build without one died, so there is no result to compare.
+    if "interpreter" in base and "interpreter" in candidate:
+        named = ({f"interpreter.{k}": v for k, v in s["interpreter"].items()} for s in (base, candidate))
+        found += differences(*named)
+    return found
 
 
 def is_same_build(base: dict[str, Any], candidate: dict[str, Any]) -> bool:
@@ -262,7 +207,7 @@ def pinned_layout(run: Run, lane: str) -> dict[str, Any]:
 
 
 def compare_sides(
-    base: dict[str, Any], candidate: dict[str, Any], differing: list[str], contradictions: list[str]
+    base: dict[str, Any], candidate: dict[str, Any], mismatches: list[str], contradictions: list[str]
 ) -> tuple[str, list[str]]:
     """The status of a comparison and why."""
     statuses = [base["status"], candidate["status"]]
@@ -271,8 +216,8 @@ def compare_sides(
         for name, s in (("base", base), ("candidate", candidate))
         for reason in s["reasons"]
     ]
-    if differing:
-        return "environment_mismatch", [*differing, *reasons]
+    if mismatches:
+        return "environment_mismatch", [*mismatches, *reasons]
     if contradictions:  # One of the two is wrong, whatever either says of itself.
         return INVALID_RECORD, [*contradictions, *reasons]
     for problem in SIDE_PROBLEMS[:-1]:
@@ -304,7 +249,7 @@ def compare(base_run: Run, base: str, candidate_run: Run, candidate: str) -> dic
     """The diff of two subjects. It cites the digests of their run files."""
     subjects = base_run.subject(base), candidate_run.subject(candidate)
     same_build = is_same_build(*subjects)
-    unlike = mismatches(conditions(base_run, base), conditions(candidate_run, candidate))
+    mismatches = mismatches_of(base_run, subjects[0], candidate_run, subjects[1])
     interleaved = base_run.sha256 == candidate_run.sha256
     if interleaved and base == candidate:
         raise IncompatibleRun("a subject cannot be compared with itself; measure the build under two labels for A/A")
@@ -315,12 +260,14 @@ def compare(base_run: Run, base: str, candidate_run: Run, candidate: str) -> dic
         planned = [p["workloads"] for p in (base_run["plan"], candidate_run["plan"]) if lane in p["lanes"]]
         if len(planned) < 2:
             continue
+        layout = differences(pinned_layout(base_run, lane), pinned_layout(candidate_run, lane))
         for workload in (w for w in planned[0] if w in planned[1]):
             read = base_run["suite"]["workloads"][workload]["dataset"]
             sides = side(base_run, base, lane, workload), side(candidate_run, candidate, lane, workload)
-            if not unlike.workloads[workload]:
+            data = differences(dataset_of(base_run, workload), dataset_of(candidate_run, workload))
+            if not data:
                 datasets[read] = provenance(base_run["suite"]["datasets"][read])
-            differing = unlike.of(lane, workload)
+            differing = [*mismatches, *layout, *data]
             # Only answers to one question about the same data can contradict each other.
             contradictions = [] if differing else base_run.contradictions(base, lane, workload, candidate_run, candidate)
             status, reasons = compare_sides(*sides, differing, contradictions)
@@ -335,9 +282,10 @@ def compare(base_run: Run, base: str, candidate_run: Run, candidate: str) -> dic
                 else:
                     medians = [{m: (s["metrics"][m] or {}).get("median") for m in METRICS} for s in sides]
                     row["ratios"] = {m: ratio(medians[1][m], medians[0][m]) for m in METRICS}
-                row["ratios"] |= dict.fromkeys(unlike.withheld)
-                withheld = [why for found in unlike.withheld.values() for why in found]
-                row["reasons"] = [*reasons, *withheld, *unlike.remarks.get(workload, [])]
+                comparable_peak, remarks = judge_peak(base_run, candidate_run, workload)
+                if not comparable_peak:
+                    row["ratios"]["peak_rss_bytes"] = None
+                row["reasons"] = [*reasons, *remarks]
                 row["block_wall_ratios"] = {"min": min(blocks), "max": max(blocks), "n": len(blocks)} if blocks else None
             rows.append({**row, "base": sides[0], "candidate": sides[1]})
         if rows:

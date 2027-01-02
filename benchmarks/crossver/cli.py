@@ -7,7 +7,7 @@
     python benchmarks/crossver/cli.py diagnose DIR/run.json --out DIR
     python benchmarks/crossver/cli.py plans DIR/diagnostics.json --base old --candidate new
     python benchmarks/crossver/cli.py calibrate AA*/run.json --base old --again old-again --placed moved --out DIR
-    python benchmarks/crossver/cli.py check DIR/run.json --base old --again old-again --candidate new --calibration DIR/calibration.json --out DIR
+    python benchmarks/crossver/cli.py check DIR/run.json --base old --again old-again --candidate new --calibration AA*/run.json --placed moved --out DIR
 
 The controller uses the standard library only and never imports a build.
 docs/BENCHMARK_CROSS_VERSION.md describes the method, the statuses and how
@@ -229,12 +229,12 @@ def check(args: argparse.Namespace) -> int:
     for path in files:
         path.unlink(missing_ok=True)
     try:
-        calibration, digest = regression.read_calibration(args.calibration)
         pairs = [text.partition("=") for text in args.budget or []]
         if not all(name and pattern for name, _, pattern in pairs) or len({name for name, _, _ in pairs}) != len(pairs):
             raise subjects.InvalidInput("give each --budget once, as NAME=WORKLOAD")
         verdict = regression.check(
-            baselines.read_run(args.run), args.base, args.again, args.candidate, calibration, digest,
+            baselines.read_run(args.run), args.base, args.again, args.candidate,
+            [baselines.read_run(path.expanduser()) for path in args.calibration], args.placed or [],
             budgets={name: pattern for name, _, pattern in pairs},
             approved=regression.read_policy()["budgets"],
             observed=diagnostics.read(args.diagnostics) if args.diagnostics else None,
@@ -372,7 +372,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base", required=True)
     p.add_argument("--again", required=True, help="the base's wheel under another label")
     p.add_argument("--candidate", required=True)
-    p.add_argument("--calibration", type=Path, required=True)
+    p.add_argument(
+        "--calibration", type=Path, nargs="+", required=True, metavar="RUN",
+        help="the runs the limits are made from, as for calibrate; what calibrate wrote is not read",
+    )  # fmt: skip
+    p.add_argument("--placed", action="append", metavar="LABEL", help="in the calibration runs, as for calibrate")
     p.add_argument("--budget", action="append", metavar="NAME=WORKLOAD", help="this run prices an approved budget on these workloads")
     p.add_argument("--diagnostics", type=Path, help="of the same run: list the plans that differ; advisory")
     p.add_argument("--out", type=Path, required=True, help="directory for verdict.json and verdict.md, which are replaced")
