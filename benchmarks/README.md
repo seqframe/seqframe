@@ -110,5 +110,6 @@ uv run --group bench python benchmarks/verify_parquet_order.py \
 - [`docs/BENCHMARK.md`](../docs/BENCHMARK.md) — 完整运行说明、可复现性约定、各轮次细节、核心基准的分组与计时口径、R2/R3 快路径的适用条件
 - [`comparison/README.md`](comparison/README.md) — 与 DuckDB、pandas、Polars 的对比：查询写法、方法与已提交的报告 / Comparison with DuckDB, pandas and Polars: the queries, the method and the committed report
 - [`docs/BENCHMARK_CROSS_VERSION.md`](../docs/BENCHMARK_CROSS_VERSION.md) — 跨版本对比：构建身份、套件接口、指标、状态与基线 / Cross-version comparison: build identity, suite interface, metrics, statuses and baselines
+- [`docs/BENCHMARK_REGRESSION.md`](../docs/BENCHMARK_REGRESSION.md) — 定期性能回归检查：噪声校准、预算、基线更换与排查指南 / Scheduled regression check: noise calibration, budgets, baseline promotion and the triage guide
 - [`docs/BENCHMARK_AUTORESEARCH.md`](../docs/BENCHMARK_AUTORESEARCH.md) — baseline/candidate 对比流程、评估契约、阈值的局限与校准方法 / Comparison workflow, evaluation contract, the thresholds' limits and how to calibrate them
 - [`CLICKBENCH_MAPPING.md`](CLICKBENCH_MAPPING.md) — 三轮设计原理与和标准 ClickBench 的对应

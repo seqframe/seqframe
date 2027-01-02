@@ -3,7 +3,9 @@
 `benchmarks/crossver` compares SeqFrame builds with each other: a tag with a
 commit, a commit with a wheel, a build with itself (#599). It says which
 builds ran, whether their results were right, and when a ratio between them
-means something. It sets no threshold and approves nothing.
+means something. It sets no threshold and approves nothing. The
+[regression check](BENCHMARK_REGRESSION.md) (#600) is built on it and does
+set limits, which it measures.
 
 ```bash
 python benchmarks/crossver/cli.py run \
@@ -21,7 +23,7 @@ revision has to be built. The controller uses the standard library only.
 |---|---|---|
 | `bench_core.py` | The timed region covers the call and the execution of its result; the engine layout is pinned through #274's hook | It imports the checkout beside it and runs every case in one process, so it cannot measure another build or give a peak per case |
 | #395's pilot (`autoresearch/pilot/common.py`, `runner.py`) | Percentiles and the positive-number check, now in `crossver/stats.py` and used by both; no delta when an input is invalid | Its baseline and candidate are runs of one checkout at two times, told apart by `git_sha`, and are not interleaved |
-| `benchmark_gate.py` | Nothing: a keep/discard decision needs a threshold, which is out of scope here | It stays the tool for judging one change |
+| `benchmark_gate.py` | Its reason codes and exit statuses, for the [regression check](BENCHMARK_REGRESSION.md) alone | It stays the tool for judging one change |
 | M0 (#251) | A fresh process per cell, time to the first non-empty batch of the Arrow C stream, the CPU other processes used, medians of raw samples | Its harness was removed with the prototypes (#486) |
 | `tests/memory` (#274) | Resetting `VmHWM` to get one run's peak | It checks a budget on the checkout's own build |
 
@@ -535,7 +537,7 @@ A changed row lists the operators added and removed, the fields that differ wher
 
 The diff is advisory (`"advisory": true`): it holds no timing and no
 threshold, and the exit status does not depend on it. A changed plan can be the improvement.
-A regression gate (#600) can read it beside its calibrated thresholds, not in place of them.
+The [regression check](BENCHMARK_REGRESSION.md) (#600) lists it beside its calibrated limits, not in place of them.
 
 The capture sees the thread that began it and is private: field names inside a node follow DataFusion's and can
 change with it.

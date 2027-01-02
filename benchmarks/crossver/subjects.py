@@ -283,8 +283,12 @@ def read_build(path: Path) -> dict[str, Any]:
     raise InvalidInput(f"{path} is not the record of the build it is named after; delete it to build again")
 
 
-def build(store: Store, repo: Path, resolved: dict[str, Any], log: Any) -> dict[str, Any]:
-    """The build record of a commit's release wheel, building it unless the store has it."""
+def build(store: Store, repo: Path, resolved: dict[str, Any], log: Any, rustflags: str | None = None) -> dict[str, Any]:
+    """The build record of a commit's release wheel, building it unless the store has it.
+
+    With ``rustflags`` the wheel is not what the commit ships. Its record is kept
+    apart (``placements``), so that no subject takes such a wheel for the commit's.
+    """
     sources = store.root / "src"
     sources.mkdir(exist_ok=True)
     # Never kept for the next build: the record states the commit, and files
@@ -297,10 +301,12 @@ def build(store: Store, repo: Path, resolved: dict[str, Any], log: Any) -> dict[
         archive = Path(directory, "source.tar")
         run(["git", "-C", repo, "archive", "--format=tar", "-o", archive, resolved["commit"]])
         run(["tar", "-xf", archive, "-C", source])
-        return build_export(store, source, Path(directory, "out"), resolved, log)
+        return build_export(store, source, Path(directory, "out"), resolved, log, rustflags)
 
 
-def build_export(store: Store, source: Path, out: Path, resolved: dict[str, Any], log: Any) -> dict[str, Any]:
+def build_export(
+    store: Store, source: Path, out: Path, resolved: dict[str, Any], log: Any, rustflags: str | None = None
+) -> dict[str, Any]:
     """``build`` for the commit's sources, just extracted to ``source``, in ``out``, which only this build uses."""
     environment = {k: v for k, v in os.environ.items() if not BUILD_VARIABLES.search(k)}
     interpreter = run(["uv", "python", "find", "--no-project", PYTHON], cwd=store.root)
@@ -313,13 +319,19 @@ def build_export(store: Store, source: Path, out: Path, resolved: dict[str, Any]
         "maturin": MATURIN,
         "command": BUILD + (" --compatibility linux" if sys.platform == "linux" else ""),
         "release_profile": tomllib.loads((source / "Cargo.toml").read_text()).get("profile", {}).get("release", {}),
-        "rustflags": None,  # BUILD_VARIABLES
+        "rustflags": rustflags,  # Never the caller's environment's: BUILD_VARIABLES
         "cargo_configuration": cargo_configuration(source),
     }
-    path = store.root / "builds" / f"{recipe_key(recipe)}.json"
+    if rustflags is not None:
+        if "rustflags" in json.dumps(recipe["cargo_configuration"]):
+            # The variable replaces them, so the two builds would differ in more than these flags.
+            raise InvalidInput("cargo's configuration sets rustflags, which a build with flags of its own would lose")
+        environment["RUSTFLAGS"] = rustflags
+    path = store.root / ("builds" if rustflags is None else "placements") / f"{recipe_key(recipe)}.json"
     if path.exists():
         return recorded_build(store, path)
-    log(f"building {resolved['commit'][:12]} in release mode (fat LTO; this takes minutes)")
+    flags = f" with {rustflags}" if rustflags else ""
+    log(f"building {resolved['commit'][:12]} in release mode{flags} (fat LTO; this takes minutes)")
     # Never shared between builds: cargo identifies the crate by its path within
     # the workspace and its files' times, which `git archive` sets to the
     # commit's, so it takes one revision's library for another's.

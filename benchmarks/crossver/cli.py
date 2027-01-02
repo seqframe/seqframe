@@ -6,13 +6,17 @@
     python benchmarks/crossver/cli.py export DIR/run.json
     python benchmarks/crossver/cli.py diagnose DIR/run.json --out DIR
     python benchmarks/crossver/cli.py plans DIR/diagnostics.json --base old --candidate new
+    python benchmarks/crossver/cli.py calibrate AA*/run.json --base old --again old-again --placed moved --out DIR
+    python benchmarks/crossver/cli.py check DIR/run.json --base old --again old-again --candidate new --calibration AA*/run.json --placed moved --out DIR
 
 The controller uses the standard library only and never imports a build.
 docs/BENCHMARK_CROSS_VERSION.md describes the method, the statuses and how
-to choose and replace a baseline.
+to choose and replace a baseline, docs/BENCHMARK_REGRESSION.md the last two
+commands.
 
 Exit status: 0 when the command did its work, whatever the ratios are; 1 when
-``compare --check`` finds another diff; 2 when an input cannot be used.
+``compare --check`` finds another diff or ``check`` a regression, a bad result
+or a run it cannot judge; 2 when an input cannot be used.
 """
 
 from __future__ import annotations
@@ -32,9 +36,9 @@ if __package__ in (None, ""):
     here = str(Path(__file__).resolve().parent)
     sys.path[:] = [entry for entry in sys.path if entry != here]
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from crossver import api, baselines, compare, diagnostics, host, output, record, runner, subjects
+    from crossver import api, baselines, compare, diagnostics, host, output, record, regression, runner, subjects
 else:
-    from . import api, baselines, compare, diagnostics, host, output, record, runner, subjects
+    from . import api, baselines, compare, diagnostics, host, output, record, regression, runner, subjects
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -207,6 +211,43 @@ def compare_runs(args: argparse.Namespace) -> int:
     return 0
 
 
+def calibrate(args: argparse.Namespace) -> int:
+    runs = [baselines.read_run(path.expanduser()) for path in args.runs]
+    calibration = regression.calibrate(runs, args.base, args.again, args.placed or [])
+    stem = args.out / "calibration"
+    as_json, as_markdown = diff_files(stem)
+    text = regression.render_calibration(calibration)
+    output.write_new({as_json: output.to_json(calibration), as_markdown: text.encode()})
+    print(text)
+    return 0
+
+
+def check(args: argparse.Namespace) -> int:
+    """Judge a run. The verdict files are this command's own, so an earlier verdict goes before anything can fail."""
+    files = diff_files(args.out / "verdict")
+    args.out.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        path.unlink(missing_ok=True)
+    try:
+        pairs = [text.partition("=") for text in args.budget or []]
+        if not all(name and pattern for name, _, pattern in pairs) or len({name for name, _, _ in pairs}) != len(pairs):
+            raise subjects.InvalidInput("give each --budget once, as NAME=WORKLOAD")
+        verdict = regression.check(
+            baselines.read_run(args.run), args.base, args.again, args.candidate,
+            [baselines.read_run(path.expanduser()) for path in args.calibration], args.placed or [],
+            budgets={name: pattern for name, _, pattern in pairs},
+            approved=regression.read_policy()["budgets"],
+            observed=diagnostics.read(args.diagnostics) if args.diagnostics else None,
+        )  # fmt: skip
+    except (subjects.InvalidInput, OSError, ValueError) as error:
+        log(f"error: {error}")
+        verdict = regression.unreadable(error)
+    text = regression.render(verdict)
+    output.write_new(dict(zip(files, (output.to_json(verdict), text.encode()), strict=True)))
+    print(text)
+    return regression.exit_status(verdict)
+
+
 def baseline(args: argparse.Namespace) -> int:
     root = args.root or args.store / "baselines"
     if args.action == "save":
@@ -317,6 +358,29 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base-diagnostics", type=Path)
     p.add_argument("--out", type=Path, help="write OUT.json and OUT.md, neither of which may exist")
     p.set_defaults(action_of=compare_plans)
+
+    p = commands.add_parser("calibrate", help="measure the noise limits of a runner from runs of builds that should perform alike")
+    p.add_argument("runs", type=Path, nargs="+", metavar="RUN", help="separate runs with one plan, each with all the labels below")
+    p.add_argument("--base", required=True)
+    p.add_argument("--again", required=True, help="the base's wheel under another label")
+    p.add_argument("--placed", action="append", metavar="LABEL", help="a build of the base's source with another code placement")
+    p.add_argument("--out", type=Path, required=True, help="a directory without a calibration.json or calibration.md")
+    p.set_defaults(action_of=calibrate)
+
+    p = commands.add_parser("check", help="hold a candidate to calibrated limits; exit 1 on a regression")
+    p.add_argument("run", type=Path, help="a run with the base twice and the candidate")
+    p.add_argument("--base", required=True)
+    p.add_argument("--again", required=True, help="the base's wheel under another label")
+    p.add_argument("--candidate", required=True)
+    p.add_argument(
+        "--calibration", type=Path, nargs="+", required=True, metavar="RUN",
+        help="the runs the limits are made from, as for calibrate; what calibrate wrote is not read",
+    )  # fmt: skip
+    p.add_argument("--placed", action="append", metavar="LABEL", help="in the calibration runs, as for calibrate")
+    p.add_argument("--budget", action="append", metavar="NAME=WORKLOAD", help="this run prices an approved budget on these workloads")
+    p.add_argument("--diagnostics", type=Path, help="of the same run: list the plans that differ; advisory")
+    p.add_argument("--out", type=Path, required=True, help="directory for verdict.json and verdict.md, which are replaced")
+    p.set_defaults(action_of=check)
 
     p = commands.add_parser("resolve", help="build or store one subject and print its identity")
     p.add_argument("subject", metavar="LABEL=KIND:VALUE")
